@@ -125,20 +125,32 @@
   </div>
 
   <!-- Lobby Overlay -->
-  <div id="lobbyOverlay" class="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-sm overflow-y-auto">
+  <div id="lobbyOverlay" class="hidden fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-sm overflow-y-auto">
     <div class="glass-panel pop-in rounded-3xl w-full max-w-3xl p-5 sm:p-7 my-auto">
       <!-- Header -->
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-700/60">
         <div>
-          <h1 class="text-3xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-amber-300 via-sky-300 to-emerald-300 bg-clip-text text-transparent">
-            UNDERCOVER
-          </h1>
+          <div class="flex items-center gap-2.5">
+            <h1 class="text-3xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-amber-300 via-sky-300 to-emerald-300 bg-clip-text text-transparent">
+              UNDERCOVER
+            </h1>
+            <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-slate-800 border border-slate-600/70 text-sky-300">v2.5</span>
+          </div>
           <p class="text-xs sm:text-sm text-slate-300 mt-0.5">
             Team A jails Team B (or both Chaser &amp; Democrat). Team B wins if the Chaser tags an unguarded King.
           </p>
         </div>
-        <div class="text-[11px] text-slate-400 font-semibold bg-slate-900/70 rounded-xl px-3 py-2 border border-slate-700/50">
-          WASD / Arrows to move &bull; Space / E for actions
+        <button id="closeSettingsBtn" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-xs font-bold text-slate-200 transition">Back to Room</button>
+      </div>
+
+      <!-- Among Us-style Waiting Room Roster -->
+      <div class="mt-4 bg-slate-900/70 border border-slate-700/60 rounded-2xl p-3">
+        <div class="flex items-center justify-between mb-2">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-300">Lobby Waiting Room</div>
+          <div id="lobbyPlayerCount" class="text-[11px] font-bold text-slate-400">1 Player Ready</div>
+        </div>
+        <div id="lobbyRoster" class="flex flex-wrap gap-2">
+          <!-- Populated by JS -->
         </div>
       </div>
 
@@ -232,6 +244,26 @@
           START GAME
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- Walkable Waiting Room Overlay Controls (Among Us style) -->
+  <div id="waitingRoomHUD" class="pointer-events-none fixed inset-x-0 bottom-0 p-4 flex items-end justify-between z-20">
+    <div class="glass-panel pointer-events-auto rounded-2xl px-4 py-2.5 flex items-center gap-3">
+      <div class="leading-tight">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-sky-300">Waiting Room &bull; v2.5</div>
+        <div id="waitingRoomCodeLabel" class="text-sm font-black text-white">SOLO LOBBY</div>
+      </div>
+      <div class="w-px h-7 bg-slate-700"></div>
+      <div id="waitingRoomCount" class="text-xs font-bold text-emerald-300">1 Player</div>
+    </div>
+    <div class="flex items-center gap-2.5 pointer-events-auto">
+      <button id="openCustomizeBtn" class="glass-panel px-4 py-3 rounded-2xl font-extrabold text-sm text-white hover:bg-slate-800 transition border border-slate-500/50">
+        ⚙️ Customize
+      </button>
+      <button id="roomStartBtn" class="btn-primary px-6 py-3 rounded-2xl font-black text-sm tracking-wide text-white">
+        START
+      </button>
     </div>
   </div>
 
@@ -417,6 +449,9 @@
     let floatingTexts = [];
     let camera = { x: COURTYARD.x, y: COURTYARD.y };
     let gameActive = false;
+    let inWaitingRoom = true;
+    const WAITING_ROOM = { w: 760, h: 460 };
+    const waitingPlayers = new Map(); // id -> { id, name, x, y, vx, vy, color, isPlayer }
     let elapsed = 0;
     let lastTime = 0;
     let keys = {};
@@ -477,6 +512,8 @@
 
       peer.on('open', () => {
         setMpStatus(`Room: ${MP.roomCode} (0 joined)`, 'text-emerald-300');
+        updateLobbyRoster();
+        updateWaitingRoomHUD();
       });
 
       peer.on('connection', (conn) => {
@@ -484,12 +521,16 @@
           MP.conns.set(conn.peer, conn);
           MP.remoteInputs.set(conn.peer, { x: 0, y: 0 });
           setMpStatus(`Room: ${MP.roomCode} (${MP.conns.size} joined)`, 'text-emerald-300');
+          updateLobbyRoster();
+          updateWaitingRoomHUD();
         });
         conn.on('data', (data) => {
           if (!data || typeof data !== 'object') return;
           if (data.type === 'hello') {
             const check = sanitizeUsername(data.name);
             MP.remoteNames.set(conn.peer, check.ok ? check.name : `P${MP.conns.size + 1}`);
+            updateLobbyRoster();
+            updateWaitingRoomHUD();
           } else if (data.type === 'input') {
             MP.remoteInputs.set(conn.peer, { x: data.x || 0, y: data.y || 0 });
           } else if (data.type === 'action') {
@@ -505,6 +546,7 @@
           MP.remoteInputs.delete(conn.peer);
           MP.remoteNames.delete(conn.peer);
           setMpStatus(`Room: ${MP.roomCode} (${MP.conns.size} joined)`, 'text-emerald-300');
+          updateLobbyRoster();
         });
       });
 
@@ -1206,6 +1248,13 @@
       const targetRole = config.counts[chosenRole] > 0 ? chosenRole : rolePool[0];
       let playerAssigned = false;
 
+      // Shuffle bot names each round so the Chaser & Democrat aren't always the same name
+      const shuffledNames = [...NAMES];
+      for (let i = shuffledNames.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffledNames[i], shuffledNames[j]] = [shuffledNames[j], shuffledNames[i]];
+      }
+
       for (let i = 0; i < rolePool.length; i++) {
         const role = rolePool[i];
         const meta = ROLE_META[role];
@@ -1225,7 +1274,7 @@
 
         entities.push({
           id: i + 1,
-          name: isPlayer ? (config.playerName || 'YOU') : NAMES[i % NAMES.length],
+          name: isPlayer ? (config.playerName || 'YOU') : shuffledNames[i % shuffledNames.length],
           role,
           team: meta.team,
           isPlayer,
@@ -1284,8 +1333,10 @@
 
       lobbyOverlay.classList.add('hidden');
       gameOverOverlay.classList.add('hidden');
+      document.getElementById('waitingRoomHUD').classList.add('hidden');
       hud.classList.remove('hidden');
       actionBar.classList.remove('hidden');
+      inWaitingRoom = false;
       gameActive = true;
       updateHUD();
     }
@@ -1568,9 +1619,9 @@
       }
 
       // Humanoid top-down character
+      // Humanoid top-down character (always faces forward for a crab-walk look)
       ctx.save();
       ctx.translate(e.x, e.y - bob);
-      ctx.rotate(e.facing + Math.PI / 2);
 
       // Boots / walking feet
       ctx.fillStyle = '#1e293b';
@@ -1709,93 +1760,107 @@
       ctx.font = '800 40px Inter, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('PARK', COURTYARD.x, COURTYARD.y + 2);
+      ctx.fillText('PARK', COURTYARD.x, COURTYARD.y);
 
       // Jail Compound
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.88)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.roundRect(JAIL_ZONE.x, JAIL_ZONE.y, JAIL_ZONE.w, JAIL_ZONE.h, 18);
       ctx.fill();
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 4;
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+
+      // Jail iron bars
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
       ctx.lineWidth = 3;
-      for (let bx = JAIL_ZONE.x + 28; bx < JAIL_ZONE.x + JAIL_ZONE.w; bx += 32) {
+      for (let bx = JAIL_ZONE.x + 28; bx < JAIL_ZONE.x + JAIL_ZONE.w; bx += 28) {
         ctx.beginPath();
-        ctx.moveTo(bx, JAIL_ZONE.y);
-        ctx.lineTo(bx, JAIL_ZONE.y + JAIL_ZONE.h);
+        ctx.moveTo(bx, JAIL_ZONE.y + 8);
+        ctx.lineTo(bx, JAIL_ZONE.y + JAIL_ZONE.h - 8);
         ctx.stroke();
       }
       ctx.fillStyle = '#fbbf24';
-      ctx.font = '900 18px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('JAIL', JAIL_ZONE.x + JAIL_ZONE.w / 2, JAIL_ZONE.y + 24);
+      ctx.font = '800 22px Inter, sans-serif';
+      ctx.fillText('JAIL', JAIL_ZONE.x + JAIL_ZONE.w / 2, JAIL_ZONE.y + 28);
 
-      // Obstacles (Tree-lined Hallways, Leafy Trees & Stone Pillars)
+      // Obstacles (hedges, trees, stone pillars)
       for (const o of OBSTACLES) {
-        ctx.fillStyle = 'rgba(20, 83, 45, 0.38)';
+        // Shadow
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.28)';
         ctx.beginPath();
-        ctx.roundRect(o.x + 8, o.y + 10, o.w, o.h, 16);
+        ctx.roundRect(o.x + 6, o.y + 8, o.w, o.h, o.type === 'tree' ? o.w / 2 : 16);
         ctx.fill();
 
         if (o.type === 'hedge') {
-          ctx.fillStyle = '#14532d';
+          ctx.fillStyle = '#15803d';
+          ctx.strokeStyle = '#14532d';
+          ctx.lineWidth = 4;
           ctx.beginPath();
-          ctx.roundRect(o.x, o.y, o.w, o.h, 18);
+          ctx.roundRect(o.x, o.y, o.w, o.h, 16);
           ctx.fill();
-          const horizontal = o.w >= o.h;
-          const step = 42;
-          const count = Math.max(1, Math.floor((horizontal ? o.w : o.h) / step));
-          for (let i = 0; i <= count; i++) {
-            const cx = horizontal ? o.x + 22 + i * ((o.w - 44) / Math.max(1, count)) : o.x + o.w / 2;
-            const cy = horizontal ? o.y + o.h / 2 : o.y + 22 + i * ((o.h - 44) / Math.max(1, count));
-            ctx.fillStyle = '#15803d';
-            ctx.beginPath(); ctx.arc(cx, cy, 26, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = '#22c55e';
-            ctx.beginPath(); ctx.arc(cx - 5, cy - 5, 16, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = '#4ade80';
-            ctx.beginPath(); ctx.arc(cx - 8, cy - 8, 7, 0, Math.PI * 2); ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#22c55e';
+          const isHoriz = o.w > o.h;
+          const step = 36;
+          if (isHoriz) {
+            for (let lx = o.x + 22; lx < o.x + o.w - 14; lx += step) {
+              ctx.beginPath();
+              ctx.arc(lx, o.y + o.h / 2, Math.min(18, o.h * 0.34), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else {
+            for (let ly = o.y + 22; ly < o.y + o.h - 14; ly += step) {
+              ctx.beginPath();
+              ctx.arc(o.x + o.w / 2, ly, Math.min(18, o.w * 0.34), 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         } else if (o.type === 'tree') {
-          const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
-          ctx.fillStyle = '#14532d';
-          ctx.beginPath(); ctx.arc(cx, cy, o.w * 0.52, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#16a34a';
-          ctx.beginPath(); ctx.arc(cx - 3, cy - 4, o.w * 0.44, 0, Math.PI * 2); ctx.fill();
+          const cx = o.x + o.w / 2, cy = o.y + o.h / 2, r = o.w / 2;
+          ctx.fillStyle = '#15803d';
+          ctx.strokeStyle = '#14532d';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#22c55e';
+          ctx.beginPath();
+          ctx.arc(cx - 5, cy - 6, r * 0.65, 0, Math.PI * 2);
+          ctx.fill();
+
           ctx.fillStyle = '#4ade80';
-          ctx.beginPath(); ctx.arc(cx - 10, cy - 12, o.w * 0.24, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath();
+          ctx.arc(cx - 9, cy - 10, r * 0.3, 0, Math.PI * 2);
+          ctx.fill();
         } else {
-          ctx.fillStyle = '#78716c';
-          ctx.beginPath(); ctx.roundRect(o.x, o.y, o.w, o.h, 10); ctx.fill();
-          ctx.fillStyle = '#a8a29e';
-          ctx.beginPath(); ctx.roundRect(o.x + 6, o.y + 6, o.w - 12, o.h - 14, 7); ctx.fill();
-          ctx.strokeStyle = '#57534e'; ctx.lineWidth = 2.5;
-          ctx.beginPath(); ctx.roundRect(o.x + 2, o.y + 2, o.w - 4, o.h - 4, 10); ctx.stroke();
+          ctx.fillStyle = '#94a3b8';
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.roundRect(o.x, o.y, o.w, o.h, 12);
+          ctx.fill();
+          ctx.stroke();
         }
       }
-
-      // World border
-      ctx.strokeStyle = '#052e16';
-      ctx.lineWidth = 18;
-      ctx.strokeRect(9, 9, WORLD_W - 18, WORLD_H - 18);
 
       // Guard Link Beams
       for (const g of entities) {
-        if (g.isGuarding && g.guardTargetId != null) {
-          const king = entities.find(k => k.id === g.guardTargetId);
-          if (king) {
-            ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
-            ctx.lineWidth = 5;
-            ctx.beginPath();
-            ctx.moveTo(g.x, g.y);
-            ctx.lineTo(king.x, king.y);
-            ctx.stroke();
-          }
-        }
+        if (!g.isGuarding || !g.guardTargetId) continue;
+        const k = entities.find(e => e.id === g.guardTargetId);
+        if (!k) continue;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(g.x, g.y);
+        ctx.lineTo(k.x, k.y);
+        ctx.stroke();
       }
 
-      // Entities
+      // Entities sorted by Y for depth
       const viewer = getPlayer();
       const sorted = [...entities].sort((a, b) => a.y - b.y);
       for (const e of sorted) drawEntity(e, viewer);
@@ -1810,11 +1875,14 @@
       }
       ctx.globalAlpha = 1;
 
-      // Floating texts
+      // Floating Texts
       ctx.font = '800 14px Inter, sans-serif';
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       for (const t of floatingTexts) {
         ctx.globalAlpha = clamp(t.life / t.maxLife, 0, 1);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(t.text, t.x + 1, t.y + 1);
         ctx.fillStyle = t.color;
         ctx.fillText(t.text, t.x, t.y);
       }
@@ -1822,71 +1890,232 @@
 
       ctx.restore();
 
-      // Minimap (scales down on small mobile screens & moves top-right under HUD)
-      if (gameActive) {
-        const isMobile = vw < 640;
-        const mw = isMobile ? 104 : 156;
-        const mh = isMobile ? 78 : 117;
-        const mx = vw - mw - (isMobile ? 12 : 16);
-        const my = isMobile ? 72 : vh - mh - 16;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(mx, my, mw, mh, 12);
-        ctx.fill();
-        ctx.stroke();
-
-        // Jail box on minimap
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
-        ctx.fillRect(mx + (JAIL_ZONE.x / WORLD_W) * mw, my + (JAIL_ZONE.y / WORLD_H) * mh, (JAIL_ZONE.w / WORLD_W) * mw, (JAIL_ZONE.h / WORLD_H) * mh);
-
-        for (const e of entities) {
-          const revealChaser = viewer && viewer.team === 'B' && e.role === 'chaser';
-          let dotColor = (e.role === 'chaser' && !revealChaser) ? ROLE_META.civilian.color : ROLE_META[e.role].color;
-          if (e.isPlayer) dotColor = '#ffffff';
-          ctx.fillStyle = e.jailed ? '#64748b' : dotColor;
-          ctx.beginPath();
-          ctx.arc(mx + (e.x / WORLD_W) * mw, my + (e.y / WORLD_H) * mh, e.isPlayer ? 4 : 2.8, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // Virtual Touch Joystick (shown while dragging on mobile/touchscreens)
-      if (gameActive && touchDir.active) {
+      // Virtual Touch Joystick (mobile)
+      if (touchDir.active) {
         ctx.save();
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
         ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
-        ctx.lineWidth = 2.5;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+        ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(touchDir.startX, touchDir.startY, 48, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
-        ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
-        ctx.lineWidth = 2;
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.78)';
         ctx.beginPath();
-        ctx.arc(touchDir.currX, touchDir.currY, 21, 0, Math.PI * 2);
+        ctx.arc(touchDir.currX, touchDir.currY, 22, 0, Math.PI * 2);
         ctx.fill();
-        ctx.stroke();
         ctx.restore();
       }
+    }
+
+    function updateWaitingRoomHUD() {
+      const codeEl = document.getElementById('waitingRoomCodeLabel');
+      const countEl = document.getElementById('waitingRoomCount');
+      if (!codeEl || !countEl) return;
+      codeEl.textContent = MP.mode === 'solo' ? 'SOLO LOBBY' : `ROOM: ${MP.roomCode}`;
+      const count = 1 + (MP.mode === 'host' ? MP.conns.size : 0);
+      countEl.textContent = `${count} Player${count === 1 ? '' : 's'}`;
+    }
+
+    function updateWaitingRoom(dt) {
+      elapsed += dt;
+      // Ensure local player exists
+      if (!waitingPlayers.has('me')) {
+        waitingPlayers.set('me', {
+          id: 'me', name: config.playerName || 'YOU',
+          x: WAITING_ROOM.w / 2, y: WAITING_ROOM.h / 2 + 20,
+          vx: 0, vy: 0, color: '#38bdf8', isPlayer: true
+        });
+      }
+      const me = waitingPlayers.get('me');
+      me.name = config.playerName || 'YOU';
+
+      // Move local player when settings modal is closed
+      const modalOpen = !lobbyOverlay.classList.contains('hidden');
+      let dirX = 0, dirY = 0;
+      if (!modalOpen) {
+        if (keys['w'] || keys['arrowup']) dirY -= 1;
+        if (keys['s'] || keys['arrowdown']) dirY += 1;
+        if (keys['a'] || keys['arrowleft']) dirX -= 1;
+        if (keys['d'] || keys['arrowright']) dirX += 1;
+        if (touchDir.active) { dirX = touchDir.x; dirY = touchDir.y; }
+        const m = Math.hypot(dirX, dirY);
+        if (m > 1) { dirX /= m; dirY /= m; }
+      }
+      me.vx = dirX * 210;
+      me.vy = dirY * 210;
+      me.x = clamp(me.x + me.vx * dt, 48, WAITING_ROOM.w - 48);
+      me.y = clamp(me.y + me.vy * dt, 78, WAITING_ROOM.h - 48);
+
+      // Sync connected PeerJS players inside the waiting room
+      if (MP.mode === 'host') {
+        for (const [peerId] of MP.conns.entries()) {
+          if (!waitingPlayers.has(peerId)) {
+            waitingPlayers.set(peerId, {
+              id: peerId, name: MP.remoteNames.get(peerId) || 'PLAYER',
+              x: WAITING_ROOM.w / 2 + rand(-90, 90), y: WAITING_ROOM.h / 2 + rand(-60, 60),
+              vx: 0, vy: 0, color: '#10b981', isPlayer: false
+            });
+          }
+          const rp = waitingPlayers.get(peerId);
+          rp.name = MP.remoteNames.get(peerId) || rp.name;
+          const inp = MP.remoteInputs.get(peerId) || { x: 0, y: 0 };
+          rp.vx = (inp.x || 0) * 210;
+          rp.vy = (inp.y || 0) * 210;
+          rp.x = clamp(rp.x + rp.vx * dt, 48, WAITING_ROOM.w - 48);
+          rp.y = clamp(rp.y + rp.vy * dt, 78, WAITING_ROOM.h - 48);
+        }
+        for (const id of Array.from(waitingPlayers.keys())) {
+          if (id !== 'me' && !MP.conns.has(id)) waitingPlayers.delete(id);
+        }
+      }
+    }
+
+    function renderWaitingRoom() {
+      ctx.clearRect(0, 0, vw, vh);
+      // Outer space / dark background
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(0, 0, vw, vh);
+
+      const ox = Math.round((vw - WAITING_ROOM.w) / 2);
+      const oy = Math.round((vh - WAITING_ROOM.h) / 2 - 12);
+
+      ctx.save();
+      ctx.translate(ox, oy);
+
+      // Room Walls
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.roundRect(0, 0, WAITING_ROOM.w, WAITING_ROOM.h, 24);
+      ctx.fill();
+      ctx.stroke();
+
+      // Floor tiles
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.roundRect(16, 48, WAITING_ROOM.w - 32, WAITING_ROOM.h - 64, 16);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+      ctx.lineWidth = 2;
+      for (let x = 16; x < WAITING_ROOM.w - 16; x += 64) {
+        ctx.beginPath(); ctx.moveTo(x, 48); ctx.lineTo(x, WAITING_ROOM.h - 16); ctx.stroke();
+      }
+      for (let y = 48; y < WAITING_ROOM.h - 16; y += 64) {
+        ctx.beginPath(); ctx.moveTo(16, y); ctx.lineTo(WAITING_ROOM.w - 16, y); ctx.stroke();
+      }
+
+      // Center rug / emblem
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(WAITING_ROOM.w / 2 - 140, WAITING_ROOM.h / 2 - 80, 280, 160, 24);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.22)';
+      ctx.font = '900 28px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('UNDERCOVER', WAITING_ROOM.w / 2, WAITING_ROOM.h / 2 - 10);
+      ctx.font = '700 12px Inter, sans-serif';
+      ctx.fillText(MP.mode === 'solo' ? 'WALK AROUND & CLICK CUSTOMIZE' : `ROOM CODE: ${MP.roomCode}`, WAITING_ROOM.w / 2, WAITING_ROOM.h / 2 + 22);
+
+      // Draw players in the waiting room (using same crab-walk humanoid look)
+      const list = Array.from(waitingPlayers.values()).sort((a, b) => a.y - b.y);
+      for (const p of list) {
+        const isMoving = Math.hypot(p.vx, p.vy) > 10;
+        const stride = isMoving ? Math.sin(elapsed * 13) : 0;
+        const bob = isMoving ? Math.abs(Math.cos(elapsed * 13)) * 1.8 : 0;
+
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
+        ctx.beginPath(); ctx.ellipse(p.x, p.y + 15, 18, 8, 0, 0, Math.PI * 2); ctx.fill();
+
+        ctx.save();
+        ctx.translate(p.x, p.y - bob);
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.ellipse(-6, 5 + stride * 4, 4.5, 6, 0, 0, Math.PI * 2);
+        ctx.ellipse(6, 5 - stride * 4, 4.5, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.roundRect(-14, -7, 28, 15, 7); ctx.fill(); ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(-15, -stride * 4.5, 4.2, 6.5, 0.15, 0, Math.PI * 2);
+        ctx.ellipse(15, stride * 4.5, 4.2, 6.5, -0.15, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath(); ctx.arc(0, -1, 9.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath(); ctx.arc(0, 1.5, 9, 0.15 * Math.PI, 0.85 * Math.PI, true); ctx.fill();
+        ctx.restore();
+
+        ctx.font = '700 11px Inter, sans-serif';
+        const nw = ctx.measureText(p.name).width + 12;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+        ctx.beginPath(); ctx.roundRect(p.x - nw / 2, p.y + 19, nw, 17, 6); ctx.fill();
+        ctx.fillStyle = p.isPlayer ? '#38bdf8' : '#f8fafc';
+        ctx.fillText(p.name, p.x, p.y + 27.5);
+      }
+
+      ctx.restore();
     }
 
     function gameLoop(ts) {
       if (!lastTime) lastTime = ts;
       const dt = Math.min(0.05, (ts - lastTime) / 1000);
       lastTime = ts;
-      if (gameActive) update(dt);
-      render();
+      if (gameActive) {
+        update(dt);
+        render();
+      } else if (inWaitingRoom) {
+        updateWaitingRoom(dt);
+        renderWaitingRoom();
+      } else {
+        render();
+      }
       requestAnimationFrame(gameLoop);
     }
 
     // =========================================================================
     // 11. LOBBY UI & BUTTON LISTENERS
     // =========================================================================
+    function updateLobbyRoster() {
+      const roster = document.getElementById('lobbyRoster');
+      const countEl = document.getElementById('lobbyPlayerCount');
+      if (!roster || !countEl) return;
+      const players = [{ name: config.playerName || 'YOU', badge: MP.mode === 'host' ? 'HOST' : 'YOU', color: '#38bdf8' }];
+      if (MP.mode === 'host') {
+        let i = 2;
+        for (const peerId of MP.conns.keys()) {
+          players.push({
+            name: MP.remoteNames.get(peerId) || `P${i}`,
+            badge: 'READY',
+            color: '#10b981'
+          });
+          i++;
+        }
+      }
+      countEl.textContent = `${players.length} Player${players.length === 1 ? '' : 's'} Ready`;
+      roster.innerHTML = players.map(p => `
+        <div class="flex items-center gap-2 bg-slate-800/90 border border-slate-600/60 rounded-xl px-2.5 py-1.5">
+          <span class="w-2.5 h-2.5 rounded-full" style="background:${p.color}"></span>
+          <span class="text-xs font-extrabold text-white">${p.name}</span>
+          <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-900/80 text-slate-300">${p.badge}</span>
+        </div>
+      `).join('');
+    }
+
     function buildLobbyUI() {
+      updateLobbyRoster();
       const rolePicker = document.getElementById('rolePicker');
       rolePicker.innerHTML = '';
 
@@ -2012,6 +2241,7 @@
         errEl.classList.add('hidden');
         e.target.classList.remove('border-rose-500');
         config.playerName = check.name;
+        updateLobbyRoster();
       }
     };
     document.getElementById('startGameBtn').onclick = () => {
@@ -2031,16 +2261,29 @@
     };
     document.getElementById('restartBtn').onclick = startGame;
     document.getElementById('playAgainBtn').onclick = startGame;
+    document.getElementById('openCustomizeBtn').onclick = () => {
+      lobbyOverlay.classList.remove('hidden');
+    };
+    document.getElementById('closeSettingsBtn').onclick = () => {
+      lobbyOverlay.classList.add('hidden');
+    };
+    document.getElementById('roomStartBtn').onclick = startGame;
     document.getElementById('menuBtn').onclick = () => {
       gameActive = false;
+      inWaitingRoom = true;
       hud.classList.add('hidden');
       actionBar.classList.add('hidden');
       staminaContainer.classList.add('hidden');
-      lobbyOverlay.classList.remove('hidden');
+      lobbyOverlay.classList.add('hidden');
+      document.getElementById('waitingRoomHUD').classList.remove('hidden');
+      updateWaitingRoomHUD();
     };
     document.getElementById('backToLobbyBtn').onclick = () => {
       gameOverOverlay.classList.add('hidden');
-      lobbyOverlay.classList.remove('hidden');
+      inWaitingRoom = true;
+      lobbyOverlay.classList.add('hidden');
+      document.getElementById('waitingRoomHUD').classList.remove('hidden');
+      updateWaitingRoomHUD();
     };
     document.getElementById('muteBtn').onclick = (e) => {
       const m = AudioSys.toggleMute();
@@ -2050,6 +2293,7 @@
     window.onload = function () {
       resizeCanvas();
       buildLobbyUI();
+      updateWaitingRoomHUD();
       requestAnimationFrame(gameLoop);
     };
   </script>
