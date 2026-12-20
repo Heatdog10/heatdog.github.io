@@ -435,7 +435,14 @@
       MP.remoteInputs.clear();
       setMpStatus(`Starting ${MP.roomCode}...`, 'text-amber-300');
 
-      const peer = new Peer(`undercover-game-${MP.roomCode}`);
+      let peer;
+      try {
+        peer = new Peer(`undercover-game-${MP.roomCode}`);
+      } catch (err) {
+        MP.mode = 'solo';
+        setMpStatus('Blocked in preview (use GitHub Pages)', 'text-amber-300');
+        return;
+      }
       MP.peer = peer;
 
       peer.on('open', () => {
@@ -487,7 +494,14 @@
       MP.roomCode = code;
       setMpStatus(`Joining ${code}...`, 'text-amber-300');
 
-      const peer = new Peer();
+      let peer;
+      try {
+        peer = new Peer();
+      } catch (err) {
+        MP.mode = 'solo';
+        setMpStatus('Blocked in preview (use GitHub Pages)', 'text-amber-300');
+        return;
+      }
       MP.peer = peer;
 
       peer.on('open', () => {
@@ -500,6 +514,8 @@
           if (!data || typeof data !== 'object') return;
           if (data.type === 'start') {
             MP.myEntityId = data.yourId;
+            MP.lastClientInput = 0;
+            elapsed = 0;
             if (data.config) Object.assign(config, data.config);
             lobbyOverlay.classList.add('hidden');
             gameOverOverlay.classList.add('hidden');
@@ -1237,7 +1253,7 @@
         if (touchDir.active) { dirX = touchDir.x; dirY = touchDir.y; }
         const m = Math.hypot(dirX, dirY);
         if (m > 1) { dirX /= m; dirY /= m; }
-        if (MP.hostConn?.open && elapsed - MP.lastClientInput > 0.04) {
+        if (MP.hostConn?.open && (elapsed - MP.lastClientInput > 0.04 || elapsed < MP.lastClientInput)) {
           MP.lastClientInput = elapsed;
           try { MP.hostConn.send({ type: 'input', x: dirX, y: dirY }); } catch (_) {}
         }
