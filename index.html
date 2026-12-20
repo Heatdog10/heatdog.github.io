@@ -620,6 +620,31 @@
             });
             elapsed = data.elapsed || elapsed;
             updateHUD();
+          } else if (data.type === 'roomState') {
+            const seen = new Set();
+            for (const p of (data.players || [])) {
+              seen.add(p.id);
+              const existing = waitingPlayers.get(p.id);
+              if (existing) {
+                existing.name = p.name;
+                existing.vx = p.vx;
+                existing.vy = p.vy;
+                existing.targetX = p.x;
+                existing.targetY = p.y;
+                existing.color = p.color;
+              } else {
+                waitingPlayers.set(p.id, {
+                  ...p,
+                  targetX: p.x,
+                  targetY: p.y,
+                  isPlayer: p.id === MP.peer?.id
+                });
+              }
+            }
+            for (const id of Array.from(waitingPlayers.keys())) {
+              if (!seen.has(id)) waitingPlayers.delete(id);
+            }
+            updateWaitingRoomHUD();
           } else if (data.type === 'gameover') {
             endGame(data.winnerTeam, data.title, data.desc, data.chaserName);
           }
@@ -710,7 +735,8 @@
     window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
 
     canvas.addEventListener('touchstart', (e) => {
-      if (!gameActive || !e.changedTouches.length || touchDir.active) return;
+      const canMove = gameActive || (inWaitingRoom && lobbyOverlay.classList.contains('hidden'));
+      if (!canMove || !e.changedTouches.length || touchDir.active) return;
       e.preventDefault();
       const t = e.changedTouches[0];
       touchDir.id = t.identifier;
@@ -1909,32 +1935,52 @@
       }
     }
 
+    // =========================================================================
+    // 10B. WALKABLE WAITING ROOM (Among Us–style Lobby)
+    // =========================================================================
     function updateWaitingRoomHUD() {
       const codeEl = document.getElementById('waitingRoomCodeLabel');
       const countEl = document.getElementById('waitingRoomCount');
-      if (!codeEl || !countEl) return;
-      codeEl.textContent = MP.mode === 'solo' ? 'SOLO LOBBY' : `ROOM: ${MP.roomCode}`;
-      const count = 1 + (MP.mode === 'host' ? MP.conns.size : 0);
-      countEl.textContent = `${count} Player${count === 1 ? '' : 's'}`;
+      if (codeEl) {
+        codeEl.textContent = MP.roomCode ? `ROOM: ${MP.roomCode}` : 'SOLO LOBBY';
+      }
+      if (countEl) {
+        const count = MP.mode === 'host'
+          ? 1 + MP.conns.size
+          : Math.max(1, waitingPlayers.size);
+        countEl.textContent = `${count} Player${count === 1 ? '' : 's'}`;
+      }
+    }
+
+    function ensureLocalWaitingPlayer() {
+      const myId = MP.peer?.id || 'local';
+      let me = waitingPlayers.get(myId);
+      if (!me) {
+        me = {
+          id: myId,
+          name: config.playerName || 'YOU',
+          x: 0,
+          y: 0,
+          vx: 0,
+          vy: 0,
+          color: '#38bdf8',
+          isPlayer: true
+        };
+        waitingPlayers.set(myId, me);
+      } else {
+        me.name = config.playerName || 'YOU';
+        me.isPlayer = true;
+      }
+      return me;
     }
 
     function updateWaitingRoom(dt) {
       elapsed += dt;
-      // Ensure local player exists
-      if (!waitingPlayers.has('me')) {
-        waitingPlayers.set('me', {
-          id: 'me', name: config.playerName || 'YOU',
-          x: WAITING_ROOM.w / 2, y: WAITING_ROOM.h / 2 + 20,
-          vx: 0, vy: 0, color: '#38bdf8', isPlayer: true
-        });
-      }
-      const me = waitingPlayers.get('me');
-      me.name = config.playerName || 'YOU';
+      const halfW = WAITING_ROOM.w / 2 - PLAYER_RADIUS - 16;
+      const halfH = WAITING_ROOM.h / 2 - PLAYER_RADIUS - 16;
 
-      // Move local player when settings modal is closed
-      const modalOpen = !lobbyOverlay.classList.contains('hidden');
       let dirX = 0, dirY = 0;
-      if (!modalOpen) {
+      if (lobbyOverlay.classList.contains('hidden')) {
         if (keys['w'] || keys['arrowup']) dirY -= 1;
         if (keys['s'] || keys['arrowdown']) dirY += 1;
         if (keys['a'] || keys['arrowleft']) dirX -= 1;
@@ -1943,130 +1989,211 @@
         const m = Math.hypot(dirX, dirY);
         if (m > 1) { dirX /= m; dirY /= m; }
       }
-      me.vx = dirX * 210;
-      me.vy = dirY * 210;
-      me.x = clamp(me.x + me.vx * dt, 48, WAITING_ROOM.w - 48);
-      me.y = clamp(me.y + me.vy * dt, 78, WAITING_ROOM.h - 48);
 
-      // Sync connected PeerJS players inside the waiting room
-      if (MP.mode === 'host') {
-        for (const [peerId] of MP.conns.entries()) {
-          if (!waitingPlayers.has(peerId)) {
-            waitingPlayers.set(peerId, {
-              id: peerId, name: MP.remoteNames.get(peerId) || 'PLAYER',
-              x: WAITING_ROOM.w / 2 + rand(-90, 90), y: WAITING_ROOM.h / 2 + rand(-60, 60),
-              vx: 0, vy: 0, color: '#10b981', isPlayer: false
-            });
+      if (MP.mode === 'client') {
+        if (MP.hostConn?.open && (elapsed - MP.lastClientInput > 0.04 || elapsed < MP.lastClientInput)) {
+          MP.lastClientInput = elapsed;
+          try { MP.hostConn.send({ type: 'input', x: dirX, y: dirY }); } catch (_) {}
+        }
+        const smooth = clamp(dt * 14, 0, 1);
+        for (const p of waitingPlayers.values()) {
+          if (typeof p.targetX === 'number' && typeof p.targetY === 'number') {
+            p.targetX += (p.vx || 0) * dt;
+            p.targetY += (p.vy || 0) * dt;
+            p.x = lerp(p.x, p.targetX, smooth);
+            p.y = lerp(p.y, p.targetY, smooth);
           }
-          const rp = waitingPlayers.get(peerId);
-          rp.name = MP.remoteNames.get(peerId) || rp.name;
+        }
+        return;
+      }
+
+      // Solo or Host
+      const me = ensureLocalWaitingPlayer();
+      const speed = 220;
+      me.vx = dirX * speed;
+      me.vy = dirY * speed;
+      me.x = clamp(me.x + me.vx * dt, -halfW, halfW);
+      me.y = clamp(me.y + me.vy * dt, -halfH, halfH);
+
+      if (MP.mode === 'host') {
+        const activeIds = new Set([me.id]);
+        for (const peerId of MP.conns.keys()) {
+          activeIds.add(peerId);
+          let rp = waitingPlayers.get(peerId);
+          if (!rp) {
+            rp = {
+              id: peerId,
+              name: MP.remoteNames.get(peerId) || 'P2',
+              x: rand(-80, 80),
+              y: rand(-50, 50),
+              vx: 0,
+              vy: 0,
+              color: '#10b981',
+              isPlayer: false
+            };
+            waitingPlayers.set(peerId, rp);
+          } else {
+            rp.name = MP.remoteNames.get(peerId) || rp.name;
+          }
           const inp = MP.remoteInputs.get(peerId) || { x: 0, y: 0 };
-          rp.vx = (inp.x || 0) * 210;
-          rp.vy = (inp.y || 0) * 210;
-          rp.x = clamp(rp.x + rp.vx * dt, 48, WAITING_ROOM.w - 48);
-          rp.y = clamp(rp.y + rp.vy * dt, 78, WAITING_ROOM.h - 48);
+          const rm = Math.hypot(inp.x, inp.y);
+          const ix = rm > 1 ? inp.x / rm : inp.x;
+          const iy = rm > 1 ? inp.y / rm : inp.y;
+          rp.vx = ix * speed;
+          rp.vy = iy * speed;
+          rp.x = clamp(rp.x + rp.vx * dt, -halfW, halfW);
+          rp.y = clamp(rp.y + rp.vy * dt, -halfH, halfH);
         }
         for (const id of Array.from(waitingPlayers.keys())) {
-          if (id !== 'me' && !MP.conns.has(id)) waitingPlayers.delete(id);
+          if (!activeIds.has(id)) waitingPlayers.delete(id);
+        }
+
+        MP.syncTimer += dt;
+        if (MP.syncTimer >= 0.05 && MP.conns.size > 0) {
+          MP.syncTimer = 0;
+          const players = Array.from(waitingPlayers.values()).map(p => ({
+            id: p.id,
+            name: p.name,
+            x: Math.round(p.x),
+            y: Math.round(p.y),
+            vx: Math.round(p.vx),
+            vy: Math.round(p.vy),
+            color: p.color
+          }));
+          for (const conn of MP.conns.values()) {
+            if (conn.open) {
+              try { conn.send({ type: 'roomState', players }); } catch (_) {}
+            }
+          }
         }
       }
     }
 
     function renderWaitingRoom() {
       ctx.clearRect(0, 0, vw, vh);
-      // Outer space / dark background
       ctx.fillStyle = '#090d16';
       ctx.fillRect(0, 0, vw, vh);
 
-      const ox = Math.round((vw - WAITING_ROOM.w) / 2);
-      const oy = Math.round((vh - WAITING_ROOM.h) / 2 - 12);
-
+      const scale = Math.min(1, (vw - 32) / WAITING_ROOM.w, (vh - 140) / WAITING_ROOM.h);
       ctx.save();
-      ctx.translate(ox, oy);
+      ctx.translate(vw / 2, vh / 2 - 16);
+      ctx.scale(scale, scale);
 
-      // Room Walls
+      const hw = WAITING_ROOM.w / 2;
+      const hh = WAITING_ROOM.h / 2;
+
+      // Room Floor
       ctx.fillStyle = '#1e293b';
       ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 8;
+      ctx.lineWidth = 10;
       ctx.beginPath();
-      ctx.roundRect(0, 0, WAITING_ROOM.w, WAITING_ROOM.h, 24);
+      ctx.roundRect(-hw, -hh, WAITING_ROOM.w, WAITING_ROOM.h, 28);
       ctx.fill();
       ctx.stroke();
 
-      // Floor tiles
-      ctx.fillStyle = '#334155';
-      ctx.beginPath();
-      ctx.roundRect(16, 48, WAITING_ROOM.w - 32, WAITING_ROOM.h - 64, 16);
-      ctx.fill();
-
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+      // Floor grid
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
       ctx.lineWidth = 2;
-      for (let x = 16; x < WAITING_ROOM.w - 16; x += 64) {
-        ctx.beginPath(); ctx.moveTo(x, 48); ctx.lineTo(x, WAITING_ROOM.h - 16); ctx.stroke();
+      for (let x = -hw + 60; x < hw; x += 60) {
+        ctx.beginPath(); ctx.moveTo(x, -hh); ctx.lineTo(x, hh); ctx.stroke();
       }
-      for (let y = 48; y < WAITING_ROOM.h - 16; y += 64) {
-        ctx.beginPath(); ctx.moveTo(16, y); ctx.lineTo(WAITING_ROOM.w - 16, y); ctx.stroke();
+      for (let y = -hh + 60; y < hh; y += 60) {
+        ctx.beginPath(); ctx.moveTo(-hw, y); ctx.lineTo(hw, y); ctx.stroke();
       }
 
-      // Center rug / emblem
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      // Central rug
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.roundRect(WAITING_ROOM.w / 2 - 140, WAITING_ROOM.h / 2 - 80, 280, 160, 24);
+      ctx.roundRect(-150, -80, 300, 160, 20);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.22)';
-      ctx.font = '900 28px Inter, sans-serif';
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.28)';
+      ctx.font = '900 22px Inter, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('UNDERCOVER', WAITING_ROOM.w / 2, WAITING_ROOM.h / 2 - 10);
-      ctx.font = '700 12px Inter, sans-serif';
-      ctx.fillText(MP.mode === 'solo' ? 'WALK AROUND & CLICK CUSTOMIZE' : `ROOM CODE: ${MP.roomCode}`, WAITING_ROOM.w / 2, WAITING_ROOM.h / 2 + 22);
+      ctx.fillText(MP.roomCode ? `ROOM ${MP.roomCode}` : 'WAITING ROOM', 0, 0);
 
-      // Draw players in the waiting room (using same crab-walk humanoid look)
+      // Draw players in waiting room (crab-walk upright facing)
       const list = Array.from(waitingPlayers.values()).sort((a, b) => a.y - b.y);
       for (const p of list) {
-        const isMoving = Math.hypot(p.vx, p.vy) > 10;
+        const isMoving = Math.hypot(p.vx || 0, p.vy || 0) > 12;
         const stride = isMoving ? Math.sin(elapsed * 13) : 0;
         const bob = isMoving ? Math.abs(Math.cos(elapsed * 13)) * 1.8 : 0;
 
         ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
-        ctx.beginPath(); ctx.ellipse(p.x, p.y + 15, 18, 8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y + 15, 18, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (p.isPlayer) {
+          ctx.strokeStyle = '#f8fafc';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 24, 0, Math.PI * 2);
+          ctx.stroke();
+        }
 
         ctx.save();
         ctx.translate(p.x, p.y - bob);
-        ctx.fillStyle = '#1e293b';
+        ctx.fillStyle = '#0f172a';
         ctx.beginPath();
         ctx.ellipse(-6, 5 + stride * 4, 4.5, 6, 0, 0, Math.PI * 2);
         ctx.ellipse(6, 5 - stride * 4, 4.5, 6, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = p.color;
+        ctx.fillStyle = p.color || '#38bdf8';
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 2.4;
-        ctx.beginPath(); ctx.roundRect(-14, -7, 28, 15, 7); ctx.fill(); ctx.stroke();
+        ctx.beginPath();
+        ctx.roundRect(-14, -7, 28, 15, 7);
+        ctx.fill();
+        ctx.stroke();
+
         ctx.beginPath();
         ctx.ellipse(-15, -stride * 4.5, 4.2, 6.5, 0.15, 0, Math.PI * 2);
         ctx.ellipse(15, stride * 4.5, 4.2, 6.5, -0.15, 0, Math.PI * 2);
-        ctx.fill(); ctx.stroke();
+        ctx.fill();
+        ctx.stroke();
 
         ctx.fillStyle = '#fde68a';
-        ctx.beginPath(); ctx.arc(0, -1, 9.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#1e293b';
-        ctx.beginPath(); ctx.arc(0, 1.5, 9, 0.15 * Math.PI, 0.85 * Math.PI, true); ctx.fill();
+        ctx.beginPath();
+        ctx.arc(0, -1, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
         ctx.restore();
 
         ctx.font = '700 11px Inter, sans-serif';
         const nw = ctx.measureText(p.name).width + 12;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-        ctx.beginPath(); ctx.roundRect(p.x - nw / 2, p.y + 19, nw, 17, 6); ctx.fill();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.beginPath();
+        ctx.roundRect(p.x - nw / 2, p.y + 19, nw, 17, 6);
+        ctx.fill();
         ctx.fillStyle = p.isPlayer ? '#38bdf8' : '#f8fafc';
         ctx.fillText(p.name, p.x, p.y + 27.5);
       }
 
       ctx.restore();
+
+      // Virtual Touch Joystick (mobile)
+      if (touchDir.active) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(touchDir.startX, touchDir.startY, 48, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.78)';
+        ctx.beginPath();
+        ctx.arc(touchDir.currX, touchDir.currY, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     function gameLoop(ts) {
