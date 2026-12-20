@@ -524,13 +524,22 @@
             gameActive = true;
             if (data.announcement) showAnnouncement(data.announcement, 6);
           } else if (data.type === 'state') {
-            entities = data.entities.map(s => ({ ...s, isPlayer: s.id === MP.myEntityId }));
+            const byId = new Map(entities.map(e => [e.id, e]));
+            entities = data.entities.map(s => {
+              const prev = byId.get(s.id);
+              if (prev) {
+                return {
+                  ...s,
+                  isPlayer: s.id === MP.myEntityId,
+                  x: prev.x,
+                  y: prev.y,
+                  targetX: s.x,
+                  targetY: s.y,
+                };
+              }
+              return { ...s, isPlayer: s.id === MP.myEntityId, targetX: s.x, targetY: s.y };
+            });
             elapsed = data.elapsed || elapsed;
-            const me = getPlayer();
-            if (me) {
-              camera.x = lerp(camera.x, me.x, 0.35);
-              camera.y = lerp(camera.y, me.y, 0.35);
-            }
             updateHUD();
           } else if (data.type === 'gameover') {
             endGame(data.winnerTeam, data.title, data.desc, data.chaserName);
@@ -900,10 +909,12 @@
           }
         }
       }
-      document.getElementById('winEmoji').textContent = winnerTeam === 'A' ? '👑' : '🗡️';
+      const me = getPlayer();
+      const won = !me || me.team === winnerTeam;
+      document.getElementById('winEmoji').textContent = won ? (winnerTeam === 'A' ? '👑' : '🗡️') : '💀';
       document.getElementById('winTeamLabel').textContent = winnerTeam === 'A' ? 'TEAM A WINS' : 'TEAM B WINS';
       document.getElementById('winTeamLabel').className = `text-xs font-black uppercase tracking-widest ${winnerTeam === 'A' ? 'text-amber-300' : 'text-rose-400'}`;
-      document.getElementById('winTitle').textContent = title;
+      document.getElementById('winTitle').textContent = won ? 'Victory!' : 'Defeat!';
       document.getElementById('winDesc').textContent = desc;
       document.getElementById('chaserRevealName').textContent = chaserName;
       gameOverOverlay.classList.remove('hidden');
@@ -1243,7 +1254,7 @@
         if (announceTimer <= 0) announcementBar.classList.add('hidden');
       }
 
-      // Client only sends local input to the host and waits for state snapshots
+      // Client sends local input and smoothly extrapolates/interpolates positions between host snapshots
       if (MP.mode === 'client') {
         let dirX = 0, dirY = 0;
         if (keys['w'] || keys['arrowup']) dirY -= 1;
@@ -1256,6 +1267,26 @@
         if (MP.hostConn?.open && (elapsed - MP.lastClientInput > 0.04 || elapsed < MP.lastClientInput)) {
           MP.lastClientInput = elapsed;
           try { MP.hostConn.send({ type: 'input', x: dirX, y: dirY }); } catch (_) {}
+        }
+
+        const smooth = clamp(dt * 14, 0, 1);
+        for (const e of entities) {
+          if (typeof e.targetX === 'number' && typeof e.targetY === 'number') {
+            if (Math.hypot(e.targetX - e.x, e.targetY - e.y) > 200) {
+              e.x = e.targetX;
+              e.y = e.targetY;
+            } else {
+              e.targetX += (e.vx || 0) * dt;
+              e.targetY += (e.vy || 0) * dt;
+              e.x = lerp(e.x, e.targetX, smooth);
+              e.y = lerp(e.y, e.targetY, smooth);
+            }
+          }
+        }
+        const me = getPlayer();
+        if (me) {
+          camera.x = lerp(camera.x, me.x, clamp(dt * 9, 0, 1));
+          camera.y = lerp(camera.y, me.y, clamp(dt * 9, 0, 1));
         }
         return;
       }
