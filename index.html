@@ -144,8 +144,15 @@
 
       <!-- Choose Your Role -->
       <div class="mt-4">
-        <label class="text-xs font-bold uppercase tracking-wider text-slate-400">Play As</label>
-        <div id="rolePicker" class="grid grid-cols-3 sm:grid-cols-6 gap-2 mt-2">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+          <label class="text-xs font-bold uppercase tracking-wider text-slate-400">Play As</label>
+          <div class="flex items-center gap-2">
+            <label for="usernameInput" class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Username</label>
+            <input id="usernameInput" type="text" maxlength="14" placeholder="YOU" class="w-36 px-2.5 py-1 rounded-xl bg-slate-900 border border-slate-600/70 text-xs font-bold text-white focus:outline-none focus:border-sky-400" />
+            <span id="usernameError" class="hidden text-[11px] font-bold text-rose-400">Name blocked</span>
+          </div>
+        </div>
+        <div id="rolePicker" class="grid grid-cols-3 sm:grid-cols-6 gap-2">
           <!-- Populated by JS -->
         </div>
       </div>
@@ -354,6 +361,7 @@
 
     const config = {
       playerRole: 'random',
+      playerName: 'YOU',
       counts: { king: 1, bodyguard: 2, chaser: 1, democrat: 1, civilian: 7 },
       reattachCooldown: 0.2,
       guardBreakCooldown: 2.6,
@@ -362,6 +370,27 @@
       guardSpeed: 228,
       teamBSpeed: 226,
     };
+
+    const BLOCKED_WORDS = [
+      'fuck','shit','bitch','asshole','dick','pussy','cunt','slut','whore',
+      'nigger','nigga','faggot','fag','retard','kike','chink','spic','tranny',
+      'nazi','hitler','rape','rapist','kill yourself','kys','porn','sex','cum',
+      'cock','boob','penis','vagina','damn','bastard','crap','piss','tit'
+    ];
+
+    function sanitizeUsername(raw) {
+      const cleaned = (raw || '').replace(/[^a-zA-Z0-9 _-]/g, '').trim().slice(0, 14);
+      if (!cleaned) return { ok: true, name: 'YOU' };
+      // Normalize simple leetspeak & collapse spaces for profanity check
+      const normalized = cleaned.toLowerCase()
+        .replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e')
+        .replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't')
+        .replace(/[@$]/g, (m) => (m === '@' ? 'a' : 's'))
+        .replace(/[\s_-]+/g, '');
+      const hasBlocked = BLOCKED_WORDS.some(w => normalized.includes(w.replace(/\s+/g, '')));
+      if (hasBlocked) return { ok: false, name: 'YOU' };
+      return { ok: true, name: cleaned };
+    }
 
     // =========================================================================
     // 3. STATE & DOM
@@ -404,6 +433,7 @@
       hostConn: null,
       conns: new Map(), // peerId -> DataConnection (host only)
       remoteInputs: new Map(), // peerId -> { x, y, jail, fake, free }
+      remoteNames: new Map(), // peerId -> sanitized username
       myEntityId: null,
       syncTimer: 0,
       lastClientInput: 0,
@@ -457,7 +487,10 @@
         });
         conn.on('data', (data) => {
           if (!data || typeof data !== 'object') return;
-          if (data.type === 'input') {
+          if (data.type === 'hello') {
+            const check = sanitizeUsername(data.name);
+            MP.remoteNames.set(conn.peer, check.ok ? check.name : `P${MP.conns.size + 1}`);
+          } else if (data.type === 'input') {
             MP.remoteInputs.set(conn.peer, { x: data.x || 0, y: data.y || 0 });
           } else if (data.type === 'action') {
             const ent = entities.find(e => e.peerId === conn.peer);
@@ -470,6 +503,7 @@
         conn.on('close', () => {
           MP.conns.delete(conn.peer);
           MP.remoteInputs.delete(conn.peer);
+          MP.remoteNames.delete(conn.peer);
           setMpStatus(`Room: ${MP.roomCode} (${MP.conns.size} joined)`, 'text-emerald-300');
         });
       });
@@ -508,6 +542,9 @@
         const conn = peer.connect(`undercover-game-${code}`);
         MP.hostConn = conn;
         conn.on('open', () => {
+          const check = sanitizeUsername(document.getElementById('usernameInput').value);
+          config.playerName = check.ok ? check.name : 'YOU';
+          try { conn.send({ type: 'hello', name: config.playerName }); } catch (_) {}
           setMpStatus(`Joined ${code}! Waiting for host...`, 'text-sky-300');
         });
         conn.on('data', (data) => {
@@ -1188,7 +1225,7 @@
 
         entities.push({
           id: i + 1,
-          name: isPlayer ? 'YOU' : NAMES[i % NAMES.length],
+          name: isPlayer ? (config.playerName || 'YOU') : NAMES[i % NAMES.length],
           role,
           team: meta.team,
           isPlayer,
@@ -1229,7 +1266,8 @@
           const slot = available[idx++];
           if (!slot || !conn.open) continue;
           slot.peerId = peerId;
-          slot.name = `P${idx + 1}`;
+          const remoteName = MP.remoteNames.get(peerId);
+          slot.name = (remoteName && remoteName !== 'YOU') ? remoteName : `P${idx + 1}`;
           try {
             conn.send({
               type: 'start',
@@ -1964,7 +2002,33 @@
     });
     document.getElementById('hostBtn').onclick = hostRoom;
     document.getElementById('joinBtn').onclick = joinRoom;
-    document.getElementById('startGameBtn').onclick = startGame;
+    document.getElementById('usernameInput').oninput = (e) => {
+      const check = sanitizeUsername(e.target.value);
+      const errEl = document.getElementById('usernameError');
+      if (!check.ok) {
+        errEl.classList.remove('hidden');
+        e.target.classList.add('border-rose-500');
+      } else {
+        errEl.classList.add('hidden');
+        e.target.classList.remove('border-rose-500');
+        config.playerName = check.name;
+      }
+    };
+    document.getElementById('startGameBtn').onclick = () => {
+      const inp = document.getElementById('usernameInput');
+      const check = sanitizeUsername(inp.value);
+      const errEl = document.getElementById('usernameError');
+      if (!check.ok) {
+        errEl.classList.remove('hidden');
+        inp.classList.add('border-rose-500');
+        inp.focus();
+        return;
+      }
+      errEl.classList.add('hidden');
+      inp.classList.remove('border-rose-500');
+      config.playerName = check.name;
+      startGame();
+    };
     document.getElementById('restartBtn').onclick = startGame;
     document.getElementById('playAgainBtn').onclick = startGame;
     document.getElementById('menuBtn').onclick = () => {
