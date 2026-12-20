@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Undercover — Stealth, Escort & Deduction</title>
@@ -124,6 +124,48 @@
     </button>
   </div>
 
+  <!-- Walkable Waiting Room HUD (Among Us–style Lobby) -->
+  <div id="waitingRoomHUD" class="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-5">
+    <div class="flex items-start justify-between gap-2">
+      <div class="glass-panel pointer-events-auto rounded-2xl px-4 py-2 flex items-center gap-3">
+        <span id="waitingRoomCodeLabel" class="font-black text-xs sm:text-sm tracking-wider text-sky-300">SOLO LOBBY</span>
+        <div class="w-px h-4 bg-slate-700"></div>
+        <span id="waitingRoomCount" class="text-xs font-bold text-slate-300">1 Player</span>
+      </div>
+    </div>
+
+    <div class="flex items-center justify-center gap-3 pb-2">
+      <button id="openCustomizeBtn" class="glass-panel pointer-events-auto px-5 py-3 rounded-2xl font-extrabold text-sm text-white hover:bg-slate-800/90 border border-slate-600/70 transition flex items-center gap-2">
+        <span>⚙️</span><span>CUSTOMIZE</span>
+      </button>
+      <button id="roomStartBtn" class="btn-primary pointer-events-auto px-8 py-3 rounded-2xl font-black text-sm sm:text-base tracking-wide text-white">
+        START
+      </button>
+    </div>
+  </div>
+
+  <!-- Game Over Overlay -->
+  <div id="gameOverOverlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="glass-panel pop-in rounded-3xl w-full max-w-md p-6 text-center">
+      <div id="winEmoji" class="text-5xl mb-2">👑</div>
+      <div id="winTeamLabel" class="text-xs font-black uppercase tracking-widest text-amber-300">TEAM A WINS</div>
+      <h2 id="winTitle" class="text-3xl font-black text-white mt-1">Victory!</h2>
+      <p id="winDesc" class="text-sm text-slate-300 mt-2">All of Team B has been jailed!</p>
+      <div class="mt-4 bg-slate-900/70 border border-slate-700/60 rounded-2xl px-4 py-2.5 text-xs">
+        <span class="text-slate-400 font-semibold">The Chaser was: </span>
+        <span id="chaserRevealName" class="text-rose-400 font-black">Unknown</span>
+      </div>
+      <div class="mt-5 flex items-center justify-center gap-3">
+        <button id="backToLobbyBtn" class="px-5 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600/70 font-bold text-sm text-white transition">
+          Lobby
+        </button>
+        <button id="playAgainBtn" class="btn-primary px-7 py-3 rounded-2xl font-black text-sm text-white">
+          PLAY AGAIN
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Lobby Overlay -->
   <div id="lobbyOverlay" class="hidden fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-sm overflow-y-auto">
     <div class="glass-panel pop-in rounded-3xl w-full max-w-3xl p-5 sm:p-7 my-auto">
@@ -244,42 +286,20 @@
           START GAME
         </button>
       </div>
-    </div>
-  </div>
 
-  <!-- Walkable Waiting Room Overlay Controls (Among Us style) -->
-  <div id="waitingRoomHUD" class="pointer-events-none fixed inset-x-0 bottom-0 p-4 flex items-end justify-between z-20">
-    <div class="glass-panel pointer-events-auto rounded-2xl px-4 py-2.5 flex items-center gap-3">
-      <div class="leading-tight">
-        <div class="text-[10px] font-bold uppercase tracking-wider text-sky-300">Waiting Room &bull; v2.5</div>
-        <div id="waitingRoomCodeLabel" class="text-sm font-black text-white">SOLO LOBBY</div>
-      </div>
-      <div class="w-px h-7 bg-slate-700"></div>
-      <div id="waitingRoomCount" class="text-xs font-bold text-emerald-300">1 Player</div>
-    </div>
-    <div class="flex items-center gap-2.5 pointer-events-auto">
-      <button id="openCustomizeBtn" class="glass-panel px-4 py-3 rounded-2xl font-extrabold text-sm text-white hover:bg-slate-800 transition border border-slate-500/50">
-        ⚙️ Customize
-      </button>
-      <button id="roomStartBtn" class="btn-primary px-6 py-3 rounded-2xl font-black text-sm tracking-wide text-white">
-        START
-      </button>
-    </div>
-  </div>
-
-  <!-- Game Over Overlay -->
-  <div id="gameOverOverlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-    <div class="glass-panel pop-in rounded-3xl w-full max-w-md p-6 text-center">
-      <div id="winEmoji" class="text-5xl mb-2">👑</div>
-      <div id="winTeamLabel" class="text-xs font-black uppercase tracking-widest text-amber-300">TEAM A WINS</div>
-      <h2 id="winTitle" class="text-2xl sm:text-3xl font-black text-white mt-1">Victory!</h2>
-      <p id="winDesc" class="text-sm text-slate-300 mt-2">Both the Chaser and Democrat have been jailed.</p>
-      <div class="mt-4 bg-slate-900/70 border border-slate-700/60 rounded-xl px-4 py-2.5 text-xs text-slate-300">
-        The Chaser was: <span id="chaserRevealName" class="font-extrabold text-rose-400">Unknown</span>
-      </div>
-      <div class="mt-5 flex items-center justify-center gap-3">
-        <button id="playAgainBtn" class="btn-primary flex-1 py-3 rounded-2xl font-extrabold text-sm text-white">Play Again</button>
-        <button id="backToLobbyBtn" class="glass-panel flex-1 py-3 rounded-2xl font-bold text-sm hover:bg-slate-800 transition">Lobby</button>
+      <!-- Password-Protected Canvas Testing Mode -->
+      <div class="mt-3 pt-3 border-t border-slate-700/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-amber-300">🧪 Canvas Testing Mode</span>
+          <input id="testPassInput" type="password" placeholder="Password" class="w-28 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-600/70 text-xs font-bold text-white focus:outline-none focus:border-amber-400" />
+          <button id="unlockTestBtn" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 font-bold text-white transition">Unlock</button>
+        </div>
+        <div id="testControls" class="hidden flex items-center gap-2">
+          <span class="text-[11px] font-bold text-emerald-300">Active (P1: WASD, P2: Arrows)</span>
+          <button id="toggleTestP2Btn" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 font-bold text-white transition">P2: ON</button>
+          <button id="switchViewBtn" class="px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 font-bold text-white transition">View: P1</button>
+        </div>
+        <span id="testStatus" class="text-[11px] font-semibold text-rose-400 hidden">Wrong password</span>
       </div>
     </div>
   </div>
@@ -458,6 +478,14 @@
     let touchDir = { id: null, x: 0, y: 0, active: false, startX: 0, startY: 0, currX: 0, currY: 0 };
     let announceTimer = 0;
 
+    // Password-protected local Testing Mode (2 players in 1 Canvas instance)
+    const TEST_MODE = {
+      unlocked: false,
+      enabled: false,
+      activeView: 1, // 1 = P1 (WASD), 2 = P2 (Arrows)
+      p2PeerId: 'local-test-p2',
+    };
+
     // =========================================================================
     // 3B. MULTIPLAYER (PeerJS WebRTC Room Codes)
     // =========================================================================
@@ -588,6 +616,7 @@
           config.playerName = check.ok ? check.name : 'YOU';
           try { conn.send({ type: 'hello', name: config.playerName }); } catch (_) {}
           setMpStatus(`Joined ${code}! Waiting for host...`, 'text-sky-300');
+          updateWaitingRoomHUD();
         });
         conn.on('data', (data) => {
           if (!data || typeof data !== 'object') return;
@@ -1357,6 +1386,16 @@
         }
       }
 
+      // Assign local Testing Mode P2 to a random non-player entity
+      if (TEST_MODE.unlocked && TEST_MODE.enabled) {
+        const available = entities.filter(e => !e.isPlayer && !e.peerId);
+        if (available.length > 0) {
+          const slot = available[Math.floor(Math.random() * available.length)];
+          slot.peerId = TEST_MODE.p2PeerId;
+          slot.name = 'P2 (TEST)';
+        }
+      }
+
       lobbyOverlay.classList.add('hidden');
       gameOverOverlay.classList.add('hidden');
       document.getElementById('waitingRoomHUD').classList.add('hidden');
@@ -1428,11 +1467,25 @@
 
         let dirX = 0, dirY = 0;
         if (e.isPlayer) {
-          if (keys['w'] || keys['arrowup']) dirY -= 1;
-          if (keys['s'] || keys['arrowdown']) dirY += 1;
-          if (keys['a'] || keys['arrowleft']) dirX -= 1;
-          if (keys['d'] || keys['arrowright']) dirX += 1;
+          if (TEST_MODE.unlocked && TEST_MODE.enabled) {
+            if (keys['w']) dirY -= 1;
+            if (keys['s']) dirY += 1;
+            if (keys['a']) dirX -= 1;
+            if (keys['d']) dirX += 1;
+          } else {
+            if (keys['w'] || keys['arrowup']) dirY -= 1;
+            if (keys['s'] || keys['arrowdown']) dirY += 1;
+            if (keys['a'] || keys['arrowleft']) dirX -= 1;
+            if (keys['d'] || keys['arrowright']) dirX += 1;
+          }
           if (touchDir.active) { dirX = touchDir.x; dirY = touchDir.y; }
+          const m = Math.hypot(dirX, dirY);
+          if (m > 1) { dirX /= m; dirY /= m; }
+        } else if (TEST_MODE.unlocked && TEST_MODE.enabled && e.peerId === TEST_MODE.p2PeerId) {
+          if (keys['arrowup']) dirY -= 1;
+          if (keys['arrowdown']) dirY += 1;
+          if (keys['arrowleft']) dirX -= 1;
+          if (keys['arrowright']) dirX += 1;
           const m = Math.hypot(dirX, dirY);
           if (m > 1) { dirX /= m; dirY /= m; }
         } else if (e.peerId && MP.remoteInputs.has(e.peerId)) {
@@ -1522,9 +1575,12 @@
       }
 
       // Smooth camera follow
-      if (player) {
-        camera.x = lerp(camera.x, player.x, clamp(dt * 7.5, 0, 1));
-        camera.y = lerp(camera.y, player.y, clamp(dt * 7.5, 0, 1));
+      const camTarget = (TEST_MODE.unlocked && TEST_MODE.enabled && TEST_MODE.activeView === 2)
+        ? (entities.find(e => e.peerId === TEST_MODE.p2PeerId) || player)
+        : player;
+      if (camTarget) {
+        camera.x = lerp(camera.x, camTarget.x, clamp(dt * 7.5, 0, 1));
+        camera.y = lerp(camera.y, camTarget.y, clamp(dt * 7.5, 0, 1));
       }
       camera.x = clamp(camera.x, vw / 2, Math.max(vw / 2, WORLD_W - vw / 2));
       camera.y = clamp(camera.y, vh / 2, Math.max(vh / 2, WORLD_H - vh / 2));
@@ -1941,6 +1997,11 @@
     function updateWaitingRoomHUD() {
       const codeEl = document.getElementById('waitingRoomCodeLabel');
       const countEl = document.getElementById('waitingRoomCount');
+      const roomStartBtn = document.getElementById('roomStartBtn');
+      const startGameBtn = document.getElementById('startGameBtn');
+      const isClient = MP.mode === 'client';
+      if (roomStartBtn) roomStartBtn.classList.toggle('hidden', isClient);
+      if (startGameBtn) startGameBtn.classList.toggle('hidden', isClient);
       if (codeEl) {
         codeEl.textContent = MP.roomCode ? `ROOM: ${MP.roomCode}` : 'SOLO LOBBY';
       }
@@ -2015,54 +2076,51 @@
       me.x = clamp(me.x + me.vx * dt, -halfW, halfW);
       me.y = clamp(me.y + me.vy * dt, -halfH, halfH);
 
-      if (MP.mode === 'host') {
-        const activeIds = new Set([me.id]);
-        for (const peerId of MP.conns.keys()) {
-          activeIds.add(peerId);
-          let rp = waitingPlayers.get(peerId);
-          if (!rp) {
-            rp = {
-              id: peerId,
-              name: MP.remoteNames.get(peerId) || 'P2',
-              x: rand(-80, 80),
-              y: rand(-50, 50),
-              vx: 0,
-              vy: 0,
-              color: '#10b981',
-              isPlayer: false
-            };
-            waitingPlayers.set(peerId, rp);
-          } else {
-            rp.name = MP.remoteNames.get(peerId) || rp.name;
-          }
-          const inp = MP.remoteInputs.get(peerId) || { x: 0, y: 0 };
-          const rm = Math.hypot(inp.x, inp.y);
-          const ix = rm > 1 ? inp.x / rm : inp.x;
-          const iy = rm > 1 ? inp.y / rm : inp.y;
-          rp.vx = ix * speed;
-          rp.vy = iy * speed;
-          rp.x = clamp(rp.x + rp.vx * dt, -halfW, halfW);
-          rp.y = clamp(rp.y + rp.vy * dt, -halfH, halfH);
+      // Local Testing Mode P2 in Waiting Room (controlled with Arrow keys)
+      if (TEST_MODE.unlocked && TEST_MODE.enabled) {
+        let p2 = waitingPlayers.get(TEST_MODE.p2PeerId);
+        if (!p2) {
+          p2 = {
+            id: TEST_MODE.p2PeerId,
+            name: 'P2 (TEST)',
+            x: 80,
+            y: 0,
+            vx: 0,
+            vy: 0,
+            color: '#10b981',
+            isPlayer: false
+          };
+          waitingPlayers.set(TEST_MODE.p2PeerId, p2);
         }
-        for (const id of Array.from(waitingPlayers.keys())) {
-          if (!activeIds.has(id)) waitingPlayers.delete(id);
+        let p2x = 0, p2y = 0;
+        if (lobbyOverlay.classList.contains('hidden')) {
+          if (keys['arrowup']) p2y -= 1;
+          if (keys['arrowdown']) p2y += 1;
+          if (keys['arrowleft']) p2x -= 1;
+          if (keys['arrowright']) p2x += 1;
         }
+        const m2 = Math.hypot(p2x, p2y);
+        if (m2 > 1) { p2x /= m2; p2y /= m2; }
+        p2.vx = p2x * speed;
+        p2.vy = p2y * speed;
+        p2.x = clamp(p2.x + p2.vx * dt, -halfW, halfW);
+        p2.y = clamp(p2.y + p2.vy * dt, -halfH, halfH);
+      } else {
+        waitingPlayers.delete(TEST_MODE.p2PeerId);
+      }
 
+      // Broadcast waiting room positions to connected PeerJS clients
+      if (MP.mode === 'host' && MP.conns.size > 0) {
         MP.syncTimer += dt;
-        if (MP.syncTimer >= 0.05 && MP.conns.size > 0) {
+        if (MP.syncTimer >= 0.05) {
           MP.syncTimer = 0;
-          const players = Array.from(waitingPlayers.values()).map(p => ({
-            id: p.id,
-            name: p.name,
-            x: Math.round(p.x),
-            y: Math.round(p.y),
-            vx: Math.round(p.vx),
-            vy: Math.round(p.vy),
-            color: p.color
-          }));
+          const payload = [];
+          for (const p of waitingPlayers.values()) {
+            payload.push({ id: p.id, name: p.name, x: Math.round(p.x), y: Math.round(p.y), vx: Math.round(p.vx), vy: Math.round(p.vy), color: p.color });
+          }
           for (const conn of MP.conns.values()) {
             if (conn.open) {
-              try { conn.send({ type: 'roomState', players }); } catch (_) {}
+              try { conn.send({ type: 'roomState', players: payload }); } catch (_) {}
             }
           }
         }
@@ -2071,59 +2129,57 @@
 
     function renderWaitingRoom() {
       ctx.clearRect(0, 0, vw, vh);
-      ctx.fillStyle = '#090d16';
+      ctx.fillStyle = '#0b1120';
       ctx.fillRect(0, 0, vw, vh);
 
-      const scale = Math.min(1, (vw - 32) / WAITING_ROOM.w, (vh - 140) / WAITING_ROOM.h);
       ctx.save();
-      ctx.translate(vw / 2, vh / 2 - 16);
-      ctx.scale(scale, scale);
+      ctx.translate(Math.round(vw / 2), Math.round(vh / 2));
 
       const hw = WAITING_ROOM.w / 2;
       const hh = WAITING_ROOM.h / 2;
 
-      // Room Floor
+      // Room floor
       ctx.fillStyle = '#1e293b';
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 10;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.roundRect(-hw, -hh, WAITING_ROOM.w, WAITING_ROOM.h, 28);
       ctx.fill();
       ctx.stroke();
 
       // Floor grid
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
       ctx.lineWidth = 2;
       for (let x = -hw + 60; x < hw; x += 60) {
-        ctx.beginPath(); ctx.moveTo(x, -hh); ctx.lineTo(x, hh); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, -hh + 6); ctx.lineTo(x, hh - 6); ctx.stroke();
       }
       for (let y = -hh + 60; y < hh; y += 60) {
-        ctx.beginPath(); ctx.moveTo(-hw, y); ctx.lineTo(hw, y); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-hw + 6, y); ctx.lineTo(hw - 6, y); ctx.stroke();
       }
 
-      // Central rug
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+      // Center rug
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.roundRect(-150, -80, 300, 160, 20);
+      ctx.roundRect(-140, -80, 280, 160, 20);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.28)';
-      ctx.font = '900 22px Inter, sans-serif';
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.25)';
+      ctx.font = '800 26px Inter, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(MP.roomCode ? `ROOM ${MP.roomCode}` : 'WAITING ROOM', 0, 0);
 
-      // Draw players in waiting room (crab-walk upright facing)
+      // Draw waiting players (crab-walk upright)
       const list = Array.from(waitingPlayers.values()).sort((a, b) => a.y - b.y);
       for (const p of list) {
-        const isMoving = Math.hypot(p.vx || 0, p.vy || 0) > 12;
-        const stride = isMoving ? Math.sin(elapsed * 13) : 0;
-        const bob = isMoving ? Math.abs(Math.cos(elapsed * 13)) * 1.8 : 0;
+        const speed = Math.hypot(p.vx || 0, p.vy || 0);
+        const stride = speed > 15 ? Math.sin(elapsed * 13) : 0;
+        const bob = speed > 15 ? Math.abs(Math.cos(elapsed * 13)) * 1.8 : 0;
 
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.4)';
         ctx.beginPath();
         ctx.ellipse(p.x, p.y + 15, 18, 8, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -2138,7 +2194,7 @@
 
         ctx.save();
         ctx.translate(p.x, p.y - bob);
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = '#1e293b';
         ctx.beginPath();
         ctx.ellipse(-6, 5 + stride * 4, 4.5, 6, 0, 0, Math.PI * 2);
         ctx.ellipse(6, 5 - stride * 4, 4.5, 6, 0, 0, Math.PI * 2);
@@ -2187,7 +2243,6 @@
         ctx.arc(touchDir.startX, touchDir.startY, 48, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-
         ctx.fillStyle = 'rgba(56, 189, 248, 0.78)';
         ctx.beginPath();
         ctx.arc(touchDir.currX, touchDir.currY, 22, 0, Math.PI * 2);
@@ -2206,20 +2261,16 @@
       } else if (inWaitingRoom) {
         updateWaitingRoom(dt);
         renderWaitingRoom();
-      } else {
-        render();
       }
       requestAnimationFrame(gameLoop);
     }
 
-    // =========================================================================
-    // 11. LOBBY UI & BUTTON LISTENERS
-    // =========================================================================
     function updateLobbyRoster() {
       const roster = document.getElementById('lobbyRoster');
       const countEl = document.getElementById('lobbyPlayerCount');
       if (!roster || !countEl) return;
       const players = [{ name: config.playerName || 'YOU', badge: MP.mode === 'host' ? 'HOST' : 'YOU', color: '#38bdf8' }];
+
       if (MP.mode === 'host') {
         let i = 2;
         for (const peerId of MP.conns.keys()) {
@@ -2358,6 +2409,32 @@
     });
     document.getElementById('hostBtn').onclick = hostRoom;
     document.getElementById('joinBtn').onclick = joinRoom;
+
+    // Testing Mode UI listeners
+    document.getElementById('unlockTestBtn').onclick = () => {
+      const pass = document.getElementById('testPassInput').value;
+      const err = document.getElementById('testStatus');
+      if (pass === 'test123') {
+        TEST_MODE.unlocked = true;
+        TEST_MODE.enabled = true;
+        err.classList.add('hidden');
+        document.getElementById('testControls').classList.remove('hidden');
+        document.getElementById('testPassInput').value = '';
+        updateWaitingRoomHUD();
+      } else {
+        err.classList.remove('hidden');
+      }
+    };
+    document.getElementById('toggleTestP2Btn').onclick = (e) => {
+      TEST_MODE.enabled = !TEST_MODE.enabled;
+      e.target.textContent = TEST_MODE.enabled ? 'P2: ON' : 'P2: OFF';
+      updateWaitingRoomHUD();
+    };
+    document.getElementById('switchViewBtn').onclick = (e) => {
+      TEST_MODE.activeView = TEST_MODE.activeView === 1 ? 2 : 1;
+      e.target.textContent = `View: P${TEST_MODE.activeView}`;
+    };
+
     document.getElementById('usernameInput').oninput = (e) => {
       const check = sanitizeUsername(e.target.value);
       const errEl = document.getElementById('usernameError');
