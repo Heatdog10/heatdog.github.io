@@ -1,0 +1,1941 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Undercover — Stealth, Escort & Deduction</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0b1120;
+      font-family: 'Inter', system-ui, sans-serif;
+      color: #f8fafc;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.84);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 18px 40px rgba(2, 6, 23, 0.55);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #38bdf8, #2563eb);
+      box-shadow: 0 6px 20px rgba(37, 99, 235, 0.45);
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .btn-primary:active { transform: translateY(1px) scale(0.98); }
+    .action-btn {
+      transition: transform 0.1s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+    }
+    .action-btn:active:not(:disabled) { transform: scale(0.94); }
+    .action-btn:disabled { opacity: 0.42; cursor: not-allowed; filter: grayscale(0.5); }
+    .slider-accent { accent-color: #38bdf8; }
+    @keyframes popIn {
+      0% { transform: scale(0.9); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .pop-in { animation: popIn 0.22s ease-out forwards; }
+  </style>
+</head>
+<body class="relative w-full h-full">
+
+  <!-- Main Game Canvas -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Top HUD -->
+  <div id="hud" class="hidden pointer-events-none fixed inset-x-0 top-0 p-3 sm:p-4 flex items-start justify-between gap-2 z-20">
+    <!-- Left: Role & Status -->
+    <div class="glass-panel pointer-events-auto rounded-2xl px-3.5 py-2.5 flex items-center gap-3">
+      <div id="hudRoleIcon" class="w-10 h-10 rounded-xl bg-slate-800/90 border border-slate-600/50 flex items-center justify-center text-xl">👑</div>
+      <div class="leading-tight">
+        <div class="flex items-center gap-2">
+          <span id="hudRoleName" class="font-extrabold text-sm sm:text-base tracking-wide">KING</span>
+          <span id="hudTeamBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">TEAM A</span>
+        </div>
+        <div id="hudStatusText" class="text-[11px] text-slate-300 mt-0.5">Stay guarded &amp; jail Team B</div>
+      </div>
+    </div>
+
+    <!-- Center: Announcement Banner -->
+    <div id="announcementBar" class="hidden glass-panel rounded-full px-4 py-1.5 text-xs sm:text-sm font-bold text-emerald-300 border-emerald-400/40 shadow-lg text-center max-w-[46vw] truncate">
+      Democrat revealed!
+    </div>
+
+    <!-- Right: Counters & Utility Buttons -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <div class="glass-panel rounded-2xl px-3 py-2 flex items-center gap-3 text-xs font-bold">
+        <div class="flex items-center gap-1.5 text-amber-300" title="Jailed / Total Team B">
+          <span>🔒</span><span id="hudJailedCount">0/9</span>
+        </div>
+        <div class="w-px h-4 bg-slate-700"></div>
+        <div class="flex items-center gap-1.5 text-emerald-300" title="Chaser & Democrat status">
+          <span id="hudVipStatus">🎯 Active</span>
+        </div>
+      </div>
+      <button id="muteBtn" class="glass-panel rounded-xl w-10 h-10 flex items-center justify-center text-base hover:bg-slate-800 transition" title="Toggle Sound">🔊</button>
+      <button id="restartBtn" class="glass-panel rounded-xl px-3 h-10 text-xs font-bold hover:bg-slate-800 transition" title="Restart Round">↻</button>
+      <button id="menuBtn" class="glass-panel rounded-xl px-3 h-10 text-xs font-bold hover:bg-slate-800 transition" title="Lobby">Lobby</button>
+    </div>
+  </div>
+
+  <!-- Guard Stamina Bar (shown for King & Bodyguards) -->
+  <div id="staminaContainer" class="hidden pointer-events-none fixed left-1/2 -translate-x-1/2 bottom-24 z-20 w-56 sm:w-64">
+    <div class="glass-panel rounded-xl px-3 py-1.5">
+      <div class="flex items-center justify-between text-[10px] font-bold mb-1">
+        <span class="text-sky-300">SHIELD ENERGY</span>
+        <span id="staminaLabel" class="text-slate-200">100%</span>
+      </div>
+      <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700/70">
+        <div id="staminaFill" class="h-full bg-gradient-to-r from-sky-400 to-cyan-300 transition-all duration-75" style="width: 100%"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Action Buttons -->
+  <div id="actionBar" class="hidden pointer-events-none fixed inset-x-0 bottom-0 p-3 sm:p-5 flex items-end justify-end sm:justify-center gap-2.5 sm:gap-3 z-20">
+    <!-- Jail Button (Team A) -->
+    <button id="jailBtn" class="hidden action-btn pointer-events-auto rounded-2xl px-5 py-3.5 sm:px-6 font-black text-sm sm:text-base tracking-wide bg-gradient-to-br from-amber-400 to-orange-600 text-slate-950 shadow-lg border-2 border-amber-200/70 flex items-center gap-2 min-h-[52px]">
+      <span>🔒</span><span>JAIL</span><span class="hidden sm:inline text-[10px] bg-black/20 px-1.5 py-0.5 rounded-md">SPACE</span>
+    </button>
+
+    <!-- Fake Tag / Real Tag Button (Team B) -->
+    <button id="fakeTagBtn" class="hidden action-btn pointer-events-auto rounded-2xl px-5 py-3.5 sm:px-6 font-black text-sm sm:text-base tracking-wide bg-gradient-to-br from-rose-500 to-red-700 text-white shadow-lg border-2 border-rose-300/60 flex items-center gap-2 min-h-[52px]">
+      <span>✋</span><span id="fakeTagBtnLabel">FAKE TAG</span><span class="hidden sm:inline text-[10px] bg-black/25 px-1.5 py-0.5 rounded-md">SPACE</span>
+    </button>
+
+    <!-- Free Button (Democrat & Chaser) -->
+    <button id="freeBtn" class="hidden action-btn pointer-events-auto rounded-2xl px-5 py-3.5 sm:px-6 font-black text-sm sm:text-base tracking-wide bg-gradient-to-br from-emerald-400 to-teal-600 text-slate-950 shadow-lg border-2 border-emerald-200/70 flex items-center gap-2 min-h-[52px]">
+      <span>🗝️</span><span>FREE</span><span class="hidden sm:inline text-[10px] bg-black/20 px-1.5 py-0.5 rounded-md">E</span>
+    </button>
+  </div>
+
+  <!-- Lobby Overlay -->
+  <div id="lobbyOverlay" class="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-6 bg-slate-950/75 backdrop-blur-sm overflow-y-auto">
+    <div class="glass-panel pop-in rounded-3xl w-full max-w-3xl p-5 sm:p-7 my-auto">
+      <!-- Header -->
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-700/60">
+        <div>
+          <h1 class="text-3xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-amber-300 via-sky-300 to-emerald-300 bg-clip-text text-transparent">
+            UNDERCOVER
+          </h1>
+          <p class="text-xs sm:text-sm text-slate-300 mt-0.5">
+            Team A jails Team B (or both Chaser &amp; Democrat). Team B wins if the Chaser tags an unguarded King.
+          </p>
+        </div>
+        <div class="text-[11px] text-slate-400 font-semibold bg-slate-900/70 rounded-xl px-3 py-2 border border-slate-700/50">
+          WASD / Arrows to move &bull; Space / E for actions
+        </div>
+      </div>
+
+      <!-- Choose Your Role -->
+      <div class="mt-4">
+        <label class="text-xs font-bold uppercase tracking-wider text-slate-400">Play As</label>
+        <div id="rolePicker" class="grid grid-cols-3 sm:grid-cols-6 gap-2 mt-2">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+      <!-- Role Counts & Tuning -->
+      <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="bg-slate-900/60 border border-slate-700/50 rounded-2xl p-3.5">
+          <div class="text-xs font-bold uppercase tracking-wider text-sky-300 mb-2.5">Role Counts</div>
+          <div id="roleCountsContainer" class="space-y-2">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <div class="bg-slate-900/60 border border-slate-700/50 rounded-2xl p-3.5 space-y-3">
+          <div class="text-xs font-bold uppercase tracking-wider text-amber-300">Gameplay Tuning</div>
+
+          <div>
+            <div class="flex justify-between text-xs font-semibold">
+              <span class="text-slate-300">Guard Re-attach Cooldown</span>
+              <span id="reattachVal" class="text-sky-300 font-bold">0.2s</span>
+            </div>
+            <input id="reattachSlider" type="range" min="0" max="2" step="0.1" value="0.2" class="w-full slider-accent mt-1">
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs font-semibold">
+              <span class="text-slate-300">Guard Break Cooldown</span>
+              <span id="breakVal" class="text-sky-300 font-bold">2.6s</span>
+            </div>
+            <input id="breakSlider" type="range" min="0.5" max="5" step="0.1" value="2.6" class="w-full slider-accent mt-1">
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs font-semibold">
+              <span class="text-slate-300">Bodyguard Aggression</span>
+              <span id="aggressionVal" class="text-rose-300 font-bold">100%</span>
+            </div>
+            <input id="aggressionSlider" type="range" min="0" max="150" step="10" value="100" class="w-full slider-accent mt-1">
+          </div>
+
+          <div class="pt-1 border-t border-slate-800 space-y-2">
+            <div>
+              <div class="flex justify-between text-xs font-semibold">
+                <span class="text-slate-300">King Speed</span>
+                <span id="kingSpeedVal" class="text-amber-300 font-bold">192</span>
+              </div>
+              <input id="kingSpeedSlider" type="range" min="130" max="290" step="2" value="192" class="w-full slider-accent mt-0.5">
+            </div>
+            <div>
+              <div class="flex justify-between text-xs font-semibold">
+                <span class="text-slate-300">Bodyguard Speed</span>
+                <span id="guardSpeedVal" class="text-sky-300 font-bold">228</span>
+              </div>
+              <input id="guardSpeedSlider" type="range" min="150" max="320" step="2" value="228" class="w-full slider-accent mt-0.5">
+            </div>
+            <div>
+              <div class="flex justify-between text-xs font-semibold">
+                <span class="text-slate-300">Team B Speed</span>
+                <span id="teamBSpeedVal" class="text-emerald-300 font-bold">226</span>
+              </div>
+              <input id="teamBSpeedSlider" type="range" min="150" max="320" step="2" value="226" class="w-full slider-accent mt-0.5">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Start Button -->
+      <div class="mt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <!-- Online Multiplayer Panel (PeerJS) -->
+        <div class="bg-slate-900/70 border border-slate-700/60 rounded-2xl p-3 flex flex-wrap items-center gap-2 text-xs">
+          <button id="hostBtn" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold text-white transition">Host Room</button>
+          <input id="roomCodeInput" type="text" maxlength="4" placeholder="CODE" class="w-16 px-2.5 py-2 rounded-xl bg-slate-800 border border-slate-600 text-center font-black tracking-widest uppercase text-white focus:outline-none focus:border-sky-400" />
+          <button id="joinBtn" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 font-bold text-white transition">Join</button>
+          <span id="mpStatus" class="text-[11px] font-semibold text-slate-300 ml-1">Solo</span>
+        </div>
+        <button id="startGameBtn" class="btn-primary w-full sm:w-auto px-8 py-3.5 rounded-2xl font-black text-base tracking-wide text-white">
+          START GAME
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over Overlay -->
+  <div id="gameOverOverlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="glass-panel pop-in rounded-3xl w-full max-w-md p-6 text-center">
+      <div id="winEmoji" class="text-5xl mb-2">👑</div>
+      <div id="winTeamLabel" class="text-xs font-black uppercase tracking-widest text-amber-300">TEAM A WINS</div>
+      <h2 id="winTitle" class="text-2xl sm:text-3xl font-black text-white mt-1">Victory!</h2>
+      <p id="winDesc" class="text-sm text-slate-300 mt-2">Both the Chaser and Democrat have been jailed.</p>
+      <div class="mt-4 bg-slate-900/70 border border-slate-700/60 rounded-xl px-4 py-2.5 text-xs text-slate-300">
+        The Chaser was: <span id="chaserRevealName" class="font-extrabold text-rose-400">Unknown</span>
+      </div>
+      <div class="mt-5 flex items-center justify-center gap-3">
+        <button id="playAgainBtn" class="btn-primary flex-1 py-3 rounded-2xl font-extrabold text-sm text-white">Play Again</button>
+        <button id="backToLobbyBtn" class="glass-panel flex-1 py-3 rounded-2xl font-bold text-sm hover:bg-slate-800 transition">Lobby</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. AUDIO (Web Audio API — no external files)
+    // =========================================================================
+    const AudioSys = (() => {
+      let ctx = null;
+      let muted = false;
+      function ensure() {
+        if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+        if (ctx.state === 'suspended') ctx.resume();
+      }
+      function beep(freq, dur, type = 'sine', vol = 0.08, slide = 0) {
+        if (muted) return;
+        try {
+          ensure();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, ctx.currentTime);
+          if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), ctx.currentTime + dur);
+          gain.gain.setValueAtTime(vol, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + dur);
+        } catch (_) {}
+      }
+      return {
+        toggleMute() { muted = !muted; return muted; },
+        isMuted() { return muted; },
+        jail() { beep(240, 0.16, 'square', 0.07, -110); },
+        free() { beep(520, 0.18, 'triangle', 0.09, 260); },
+        fakeTag() { beep(340, 0.12, 'sawtooth', 0.05, -80); },
+        guardBreak() { beep(190, 0.25, 'sawtooth', 0.09, -120); },
+        tagKing() { beep(160, 0.35, 'sawtooth', 0.11, -90); setTimeout(() => beep(480, 0.22, 'triangle', 0.08, 180), 90); },
+        win() { [440, 554, 659, 880].forEach((f, i) => setTimeout(() => beep(f, 0.2, 'triangle', 0.08), i * 85)); }
+      };
+    })();
+
+    // =========================================================================
+    // 2. WORLD, ROLES & CONFIG
+    // =========================================================================
+    const WORLD_W = 3200;
+    const WORLD_H = 2400;
+    const PLAYER_RADIUS = 18;
+    const GUARD_LINK_DIST = 64;
+    const COURTYARD = { x: WORLD_W / 2, y: WORLD_H / 2, r: 240 };
+    const JAIL_ZONE = { x: 120, y: 120, w: 320, h: 240 };
+
+    const OBSTACLES = [
+      // Tree-lined hallway near Jail (leaving wide side openings)
+      { x: 520, y: 140, w: 48, h: 240, type: 'hedge' },
+      { x: 290, y: 500, w: 270, h: 48, type: 'hedge' },
+      // Central Courtyard corner trees
+      { x: COURTYARD.x - 320, y: COURTYARD.y - 280, w: 74, h: 74, type: 'tree' },
+      { x: COURTYARD.x + 246, y: COURTYARD.y - 280, w: 74, h: 74, type: 'tree' },
+      { x: COURTYARD.x - 320, y: COURTYARD.y + 206, w: 74, h: 74, type: 'tree' },
+      { x: COURTYARD.x + 246, y: COURTYARD.y + 206, w: 74, h: 74, type: 'tree' },
+      // Horizontal tree hallway walls (north & south of main east-west path)
+      { x: 760, y: COURTYARD.y - 220, w: 420, h: 56, type: 'hedge' },
+      { x: 760, y: COURTYARD.y + 164, w: 420, h: 56, type: 'hedge' },
+      { x: 2020, y: COURTYARD.y - 220, w: 420, h: 56, type: 'hedge' },
+      { x: 2020, y: COURTYARD.y + 164, w: 420, h: 56, type: 'hedge' },
+      // Vertical tree hallway walls (west & east of main north-south path)
+      { x: COURTYARD.x - 220, y: 360, w: 56, h: 400, type: 'hedge' },
+      { x: COURTYARD.x + 164, y: 360, w: 56, h: 400, type: 'hedge' },
+      { x: COURTYARD.x - 220, y: 1640, w: 56, h: 400, type: 'hedge' },
+      { x: COURTYARD.x + 164, y: 1640, w: 56, h: 400, type: 'hedge' },
+      // Upper-right grove
+      { x: 2250, y: 260, w: 360, h: 52, type: 'hedge' },
+      { x: 2570, y: 312, w: 52, h: 240, type: 'hedge' },
+      { x: 2140, y: 660, w: 240, h: 48, type: 'hedge' },
+      { x: 2820, y: 420, w: 76, h: 76, type: 'tree' },
+      // Lower-left grove
+      { x: 280, y: 1620, w: 52, h: 340, type: 'hedge' },
+      { x: 332, y: 1920, w: 320, h: 52, type: 'hedge' },
+      { x: 740, y: 1580, w: 200, h: 48, type: 'hedge' },
+      { x: 540, y: 1280, w: 76, h: 76, type: 'tree' },
+      // Lower-right grove
+      { x: 2300, y: 1680, w: 360, h: 52, type: 'hedge' },
+      { x: 2300, y: 1732, w: 52, h: 260, type: 'hedge' },
+      { x: 2740, y: 1460, w: 76, h: 76, type: 'tree' },
+      { x: 2640, y: 2020, w: 220, h: 48, type: 'hedge' },
+      // Scattered park trees & stone pillars
+      { x: 980, y: 360, w: 76, h: 76, type: 'tree' },
+      { x: 1840, y: 2040, w: 76, h: 76, type: 'tree' },
+      { x: 1080, y: 880, w: 74, h: 74, type: 'tree' },
+      { x: 1960, y: 1460, w: 74, h: 74, type: 'tree' },
+      { x: 640, y: 740, w: 72, h: 72, type: 'pillar' },
+      { x: 2480, y: 1120, w: 72, h: 72, type: 'pillar' },
+    ];
+
+    const ROLE_META = {
+      king:      { label: 'King',      team: 'A', icon: '👑', color: '#f59e0b', min: 1, max: 3 },
+      bodyguard: { label: 'Bodyguard', team: 'A', icon: '🛡️', color: '#38bdf8', min: 0, max: 6 },
+      chaser:    { label: 'Chaser',    team: 'B', icon: '🗡️', color: '#f43f5e', min: 1, max: 3 },
+      democrat:  { label: 'Democrat',  team: 'B', icon: '🗝️', color: '#10b981', min: 0, max: 3 },
+      civilian:  { label: 'Civilian',  team: 'B', icon: '🧑', color: '#94a3b8', min: 0, max: 14 },
+    };
+
+    const NAMES = [
+      'Alex','Blake','Casey','Devon','Emery','Finley','Gray','Harper',
+      'Indy','Jules','Kai','Logan','Morgan','Noah','Oakley','Parker',
+      'Quinn','Riley','Sage','Tatum','Val','Wren','Zane','Aria'
+    ];
+
+    const config = {
+      playerRole: 'random',
+      counts: { king: 1, bodyguard: 2, chaser: 1, democrat: 1, civilian: 7 },
+      reattachCooldown: 0.2,
+      guardBreakCooldown: 2.6,
+      guardAggression: 100,
+      kingSpeed: 192,
+      guardSpeed: 228,
+      teamBSpeed: 226,
+    };
+
+    // =========================================================================
+    // 3. STATE & DOM
+    // =========================================================================
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const hud = document.getElementById('hud');
+    const actionBar = document.getElementById('actionBar');
+    const lobbyOverlay = document.getElementById('lobbyOverlay');
+    const gameOverOverlay = document.getElementById('gameOverOverlay');
+    const staminaContainer = document.getElementById('staminaContainer');
+    const staminaFill = document.getElementById('staminaFill');
+    const staminaLabel = document.getElementById('staminaLabel');
+    const jailBtn = document.getElementById('jailBtn');
+    const fakeTagBtn = document.getElementById('fakeTagBtn');
+    const fakeTagBtnLabel = document.getElementById('fakeTagBtnLabel');
+    const freeBtn = document.getElementById('freeBtn');
+    const announcementBar = document.getElementById('announcementBar');
+
+    let vw = window.innerWidth;
+    let vh = window.innerHeight;
+    let entities = [];
+    let particles = [];
+    let floatingTexts = [];
+    let camera = { x: COURTYARD.x, y: COURTYARD.y };
+    let gameActive = false;
+    let elapsed = 0;
+    let lastTime = 0;
+    let keys = {};
+    let touchDir = { id: null, x: 0, y: 0, active: false, startX: 0, startY: 0, currX: 0, currY: 0 };
+    let announceTimer = 0;
+
+    // =========================================================================
+    // 3B. MULTIPLAYER (PeerJS WebRTC Room Codes)
+    // =========================================================================
+    const MP = {
+      peer: null,
+      mode: 'solo', // 'solo' | 'host' | 'client'
+      roomCode: '',
+      hostConn: null,
+      conns: new Map(), // peerId -> DataConnection (host only)
+      remoteInputs: new Map(), // peerId -> { x, y, jail, fake, free }
+      myEntityId: null,
+      syncTimer: 0,
+      lastClientInput: 0,
+    };
+
+    function genRoomCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let out = '';
+      for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      return out;
+    }
+
+    function setMpStatus(msg, color = 'text-slate-300') {
+      const el = document.getElementById('mpStatus');
+      if (!el) return;
+      el.textContent = msg;
+      el.className = `text-[11px] font-semibold ml-1 ${color}`;
+    }
+
+    function hostRoom() {
+      if (typeof Peer === 'undefined') {
+        setMpStatus('PeerJS failed to load', 'text-rose-400');
+        return;
+      }
+      if (MP.peer) { try { MP.peer.destroy(); } catch (_) {} }
+      MP.mode = 'host';
+      MP.roomCode = genRoomCode();
+      MP.conns.clear();
+      MP.remoteInputs.clear();
+      setMpStatus(`Starting ${MP.roomCode}...`, 'text-amber-300');
+
+      const peer = new Peer(`undercover-game-${MP.roomCode}`);
+      MP.peer = peer;
+
+      peer.on('open', () => {
+        setMpStatus(`Room: ${MP.roomCode} (0 joined)`, 'text-emerald-300');
+      });
+
+      peer.on('connection', (conn) => {
+        conn.on('open', () => {
+          MP.conns.set(conn.peer, conn);
+          MP.remoteInputs.set(conn.peer, { x: 0, y: 0 });
+          setMpStatus(`Room: ${MP.roomCode} (${MP.conns.size} joined)`, 'text-emerald-300');
+        });
+        conn.on('data', (data) => {
+          if (!data || typeof data !== 'object') return;
+          if (data.type === 'input') {
+            MP.remoteInputs.set(conn.peer, { x: data.x || 0, y: data.y || 0 });
+          } else if (data.type === 'action') {
+            const ent = entities.find(e => e.peerId === conn.peer);
+            if (!ent || ent.jailed || !gameActive) return;
+            if (data.action === 'jail') performJail(ent);
+            else if (data.action === 'fake') performFakeTag(ent);
+            else if (data.action === 'free') performFree(ent);
+          }
+        });
+        conn.on('close', () => {
+          MP.conns.delete(conn.peer);
+          MP.remoteInputs.delete(conn.peer);
+          setMpStatus(`Room: ${MP.roomCode} (${MP.conns.size} joined)`, 'text-emerald-300');
+        });
+      });
+
+      peer.on('error', (err) => {
+        setMpStatus(`Error: ${err.type}`, 'text-rose-400');
+      });
+    }
+
+    function joinRoom() {
+      const code = (document.getElementById('roomCodeInput').value || '').trim().toUpperCase();
+      if (code.length !== 4) {
+        setMpStatus('Enter 4-letter code', 'text-amber-300');
+        return;
+      }
+      if (typeof Peer === 'undefined') {
+        setMpStatus('PeerJS failed to load', 'text-rose-400');
+        return;
+      }
+      if (MP.peer) { try { MP.peer.destroy(); } catch (_) {} }
+      MP.mode = 'client';
+      MP.roomCode = code;
+      setMpStatus(`Joining ${code}...`, 'text-amber-300');
+
+      const peer = new Peer();
+      MP.peer = peer;
+
+      peer.on('open', () => {
+        const conn = peer.connect(`undercover-game-${code}`);
+        MP.hostConn = conn;
+        conn.on('open', () => {
+          setMpStatus(`Joined ${code}! Waiting for host...`, 'text-sky-300');
+        });
+        conn.on('data', (data) => {
+          if (!data || typeof data !== 'object') return;
+          if (data.type === 'start') {
+            MP.myEntityId = data.yourId;
+            if (data.config) Object.assign(config, data.config);
+            lobbyOverlay.classList.add('hidden');
+            gameOverOverlay.classList.add('hidden');
+            hud.classList.remove('hidden');
+            actionBar.classList.remove('hidden');
+            gameActive = true;
+            if (data.announcement) showAnnouncement(data.announcement, 6);
+          } else if (data.type === 'state') {
+            entities = data.entities.map(s => ({ ...s, isPlayer: s.id === MP.myEntityId }));
+            elapsed = data.elapsed || elapsed;
+            const me = getPlayer();
+            if (me) {
+              camera.x = lerp(camera.x, me.x, 0.35);
+              camera.y = lerp(camera.y, me.y, 0.35);
+            }
+            updateHUD();
+          } else if (data.type === 'gameover') {
+            endGame(data.winnerTeam, data.title, data.desc, data.chaserName);
+          }
+        });
+        conn.on('close', () => {
+          setMpStatus('Disconnected from host', 'text-rose-400');
+        });
+      });
+
+      peer.on('error', (err) => {
+        setMpStatus(`Error: ${err.type}`, 'text-rose-400');
+      });
+    }
+
+    function broadcastStateToClients() {
+      if (MP.mode !== 'host' || MP.conns.size === 0) return;
+      for (const [peerId, conn] of MP.conns.entries()) {
+        if (!conn.open) continue;
+        const clientEnt = entities.find(e => e.peerId === peerId);
+        const canSeeChaser = clientEnt && clientEnt.team === 'B';
+        const safeEntities = entities.map(e => ({
+          id: e.id,
+          name: e.name,
+          role: (!canSeeChaser && e.role === 'chaser') ? 'civilian' : e.role,
+          team: e.team,
+          x: Math.round(e.x),
+          y: Math.round(e.y),
+          vx: Math.round(e.vx),
+          vy: Math.round(e.vy),
+          facing: e.facing,
+          jailed: e.jailed,
+          stamina: Math.round(e.stamina),
+          isGuarding: e.isGuarding,
+          guardTargetId: e.guardTargetId,
+          reattachCd: e.reattachCd,
+          guardBreakCd: e.guardBreakCd,
+          fakeTagCd: e.fakeTagCd,
+          fakeTagAnim: e.fakeTagAnim,
+        }));
+        try { conn.send({ type: 'state', entities: safeEntities, elapsed }); } catch (_) {}
+      }
+    }
+
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+    function rand(lo, hi) { return lo + Math.random() * (hi - lo); }
+    function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+    function lerp(a, b, t) { return a + (b - a) * t; }
+
+    function resizeCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      vw = window.innerWidth;
+      vh = window.innerHeight;
+      canvas.width = Math.floor(vw * dpr);
+      canvas.height = Math.floor(vh * dpr);
+      canvas.style.width = vw + 'px';
+      canvas.style.height = vh + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+
+    // =========================================================================
+    // 4. INPUT
+    // =========================================================================
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      keys[k] = true;
+      if (!gameActive) return;
+      if (k === ' ' || k === 'spacebar') {
+        e.preventDefault();
+        const p = getPlayer();
+        if (!p || p.jailed) return;
+        if (MP.mode === 'client' && MP.hostConn?.open) {
+          MP.hostConn.send({ type: 'action', action: p.team === 'A' ? 'jail' : 'fake' });
+          return;
+        }
+        if (p.team === 'A') performJail(p);
+        else performFakeTag(p);
+      } else if (k === 'e') {
+        const p = getPlayer();
+        if (!p || p.jailed) return;
+        if (MP.mode === 'client' && MP.hostConn?.open) {
+          if (p.role === 'democrat' || p.role === 'chaser') MP.hostConn.send({ type: 'action', action: 'free' });
+          return;
+        }
+        if (p.role === 'democrat' || p.role === 'chaser') performFree(p);
+      }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+    canvas.addEventListener('touchstart', (e) => {
+      if (!gameActive || !e.changedTouches.length || touchDir.active) return;
+      e.preventDefault();
+      const t = e.changedTouches[0];
+      touchDir.id = t.identifier;
+      touchDir.active = true;
+      touchDir.startX = t.clientX;
+      touchDir.startY = t.clientY;
+      touchDir.currX = touchDir.startX;
+      touchDir.currY = touchDir.startY;
+      touchDir.x = 0; touchDir.y = 0;
+    }, { passive: false });
+    canvas.addEventListener('touchmove', (e) => {
+      if (!touchDir.active) return;
+      let t = null;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === touchDir.id) { t = e.changedTouches[i]; break; }
+      }
+      if (!t) return;
+      e.preventDefault();
+      const tx = t.clientX;
+      const ty = t.clientY;
+      const dx = tx - touchDir.startX;
+      const dy = ty - touchDir.startY;
+      const maxR = 48;
+      const mag = Math.hypot(dx, dy);
+      if (mag > 6) {
+        const clamped = Math.min(maxR, mag);
+        const s = clamped / maxR;
+        touchDir.x = (dx / mag) * s;
+        touchDir.y = (dy / mag) * s;
+        touchDir.currX = touchDir.startX + (dx / mag) * clamped;
+        touchDir.currY = touchDir.startY + (dy / mag) * clamped;
+      } else {
+        touchDir.x = 0; touchDir.y = 0;
+        touchDir.currX = tx; touchDir.currY = ty;
+      }
+    }, { passive: false });
+    const endTouch = (e) => {
+      if (!touchDir.active) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === touchDir.id) {
+          touchDir.active = false;
+          touchDir.id = null;
+          touchDir.x = 0;
+          touchDir.y = 0;
+          break;
+        }
+      }
+    };
+    canvas.addEventListener('touchend', endTouch, { passive: true });
+    canvas.addEventListener('touchcancel', endTouch, { passive: true });
+
+    // =========================================================================
+    // 5. EFFECTS & ANNOUNCEMENTS
+    // =========================================================================
+    function showAnnouncement(msg, dur = 4.5) {
+      announcementBar.textContent = msg;
+      announcementBar.classList.remove('hidden');
+      announceTimer = dur;
+    }
+
+    function spawnParticles(x, y, color, count = 12, speed = 120) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = rand(speed * 0.35, speed);
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s,
+          r: rand(2.5, 5.5),
+          color,
+          life: rand(0.35, 0.75),
+          maxLife: 0.75,
+        });
+      }
+    }
+
+    function spawnFloatingText(x, y, text, color = '#ffffff') {
+      floatingTexts.push({ x, y, text, color, life: 1.05, maxLife: 1.05 });
+    }
+
+    // =========================================================================
+    // 6. COLLISION & OBSTACLE AVOIDANCE
+    // =========================================================================
+    function resolveObstacles(e) {
+      // World bounds
+      e.x = clamp(e.x, 26 + PLAYER_RADIUS, WORLD_W - 26 - PLAYER_RADIUS);
+      e.y = clamp(e.y, 26 + PLAYER_RADIUS, WORLD_H - 26 - PLAYER_RADIUS);
+
+      for (const o of OBSTACLES) {
+        const cx = clamp(e.x, o.x, o.x + o.w);
+        const cy = clamp(e.y, o.y, o.y + o.h);
+        const dx = e.x - cx;
+        const dy = e.y - cy;
+        const dSq = dx * dx + dy * dy;
+
+        if (dSq < PLAYER_RADIUS * PLAYER_RADIUS) {
+          if (dSq > 0.0001) {
+            const d = Math.sqrt(dSq);
+            const nx = dx / d;
+            const ny = dy / d;
+            const overlap = PLAYER_RADIUS - d;
+            e.x += nx * overlap;
+            e.y += ny * overlap;
+            const vn = e.vx * nx + e.vy * ny;
+            if (vn < 0) {
+              e.vx -= vn * nx;
+              e.vy -= vn * ny;
+            }
+          } else {
+            // Inside rect: push out along minimum penetration axis
+            const left = e.x - o.x;
+            const right = o.x + o.w - e.x;
+            const top = e.y - o.y;
+            const bottom = o.y + o.h - e.y;
+            const m = Math.min(left, right, top, bottom);
+            if (m === left) { e.x = o.x - PLAYER_RADIUS; if (e.vx > 0) e.vx = 0; }
+            else if (m === right) { e.x = o.x + o.w + PLAYER_RADIUS; if (e.vx < 0) e.vx = 0; }
+            else if (m === top) { e.y = o.y - PLAYER_RADIUS; if (e.vy > 0) e.vy = 0; }
+            else { e.y = o.y + o.h + PLAYER_RADIUS; if (e.vy < 0) e.vy = 0; }
+          }
+        }
+      }
+    }
+
+    function steerAroundObstacles(e, dirX, dirY) {
+      let ax = dirX, ay = dirY;
+      const probe = 52;
+      for (const o of OBSTACLES) {
+        const cx = clamp(e.x, o.x, o.x + o.w);
+        const cy = clamp(e.y, o.y, o.y + o.h);
+        const dx = e.x - cx;
+        const dy = e.y - cy;
+        const d = Math.hypot(dx, dy);
+        if (d < probe && d > 0.01) {
+          const push = (probe - d) / probe;
+          const nx = dx / d;
+          const ny = dy / d;
+          ax += nx * push * 1.45;
+          ay += ny * push * 1.45;
+        }
+      }
+      const m = Math.hypot(ax, ay);
+      return m > 0.01 ? { x: ax / m, y: ay / m } : { x: 0, y: 0 };
+    }
+
+    // =========================================================================
+    // 7. CORE GAMEPLAY HELPERS
+    // =========================================================================
+    function getPlayer() { return entities.find(e => e.isPlayer) || null; }
+
+    function isKingGuarded(king) {
+      if (!king) return false;
+      return entities.some(g =>
+        g.role === 'bodyguard' &&
+        !g.jailed &&
+        g.guardBreakCd <= 0 &&
+        g.reattachCd <= 0 &&
+        g.stamina > 0 &&
+        dist(g, king) <= GUARD_LINK_DIST
+      );
+    }
+
+    function getJailTarget(actor) {
+      if (!actor || actor.jailed || actor.team !== 'A') return null;
+      const guarded = actor.role === 'king' ? isKingGuarded(actor) : true;
+      let best = null, bestD = 58;
+      for (const e of entities) {
+        if (e.team !== 'B' || e.jailed) continue;
+        // Unguarded King cannot jail the Chaser
+        if (actor.role === 'king' && !guarded && e.role === 'chaser') continue;
+        const d = dist(actor, e);
+        if (d < bestD) { bestD = d; best = e; }
+      }
+      return best;
+    }
+
+    function getFreeableTargets(actor) {
+      if (!actor || actor.jailed) return [];
+      if (actor.role !== 'democrat' && actor.role !== 'chaser') return [];
+      // Check distance to the Jail compound itself so rescuers don't have to reach far inside
+      const nearJailX = clamp(actor.x, JAIL_ZONE.x, JAIL_ZONE.x + JAIL_ZONE.w);
+      const nearJailY = clamp(actor.y, JAIL_ZONE.y, JAIL_ZONE.y + JAIL_ZONE.h);
+      const distToJail = Math.hypot(actor.x - nearJailX, actor.y - nearJailY);
+      const atJail = distToJail < 72;
+
+      return entities.filter(e => {
+        if (!e.jailed) return false;
+        if (actor.role === 'chaser' && e.role !== 'democrat') return false;
+        return atJail || dist(actor, e) < 86;
+      });
+    }
+
+    function performJail(actor, explicitTarget = null) {
+      if (!actor || actor.jailed || actor.team !== 'A') return false;
+      const target = explicitTarget || getJailTarget(actor);
+      if (!target) return false;
+      target.jailed = true;
+      target.x = JAIL_ZONE.x + rand(48, JAIL_ZONE.w - 48);
+      target.y = JAIL_ZONE.y + rand(48, JAIL_ZONE.h - 48);
+      target.vx = 0; target.vy = 0;
+      AudioSys.jail();
+      spawnParticles(target.x, target.y, '#f59e0b', 16, 160);
+      spawnFloatingText(target.x, target.y - 26, 'JAILED!', '#fbbf24');
+      checkWinConditions();
+      return true;
+    }
+
+    function performFree(actor) {
+      const targets = getFreeableTargets(actor);
+      if (!targets.length) return false;
+      const toFree = actor.role === 'democrat'
+        ? entities.filter(e => e.jailed)
+        : targets;
+      for (const t of toFree) {
+        t.jailed = false;
+        t.x = JAIL_ZONE.x + JAIL_ZONE.w + rand(28, 60);
+        t.y = JAIL_ZONE.y + rand(40, JAIL_ZONE.h - 40);
+        spawnParticles(t.x, t.y, '#10b981', 14, 140);
+        spawnFloatingText(t.x, t.y - 26, 'FREED!', '#34d399');
+      }
+      AudioSys.free();
+      return true;
+    }
+
+    function performFakeTag(actor) {
+      if (!actor || actor.jailed || actor.team !== 'B') return;
+
+      // Chaser real-tag check runs FIRST (ignores fakeTagCd)
+      if (actor.role === 'chaser') {
+        const unguardedKing = entities.find(k => k.role === 'king' && !k.jailed && !isKingGuarded(k) && dist(actor, k) < 68);
+        if (unguardedKing) {
+          actor.fakeTagAnim = 0.45;
+          AudioSys.tagKing();
+          spawnParticles(unguardedKing.x, unguardedKing.y, '#f43f5e', 28, 220);
+          spawnFloatingText(unguardedKing.x, unguardedKing.y - 28, 'TAGGED!', '#fb7185');
+          endGame('B', 'The King Was Tagged!', 'The Chaser caught an unguarded King!');
+          return;
+        }
+      }
+
+      if (actor.fakeTagCd > 0) return;
+      actor.fakeTagCd = 1.6;
+      actor.fakeTagAnim = 0.35;
+      AudioSys.fakeTag();
+      spawnParticles(actor.x, actor.y, '#fb7185', 8, 95);
+      spawnFloatingText(actor.x, actor.y - 26, 'FAKE TAG!', '#fda4af');
+    }
+
+    function checkWinConditions() {
+      if (!gameActive) return;
+      const teamB = entities.filter(e => e.team === 'B');
+      const allTeamBJailed = teamB.length > 0 && teamB.every(e => e.jailed);
+      const chasers = entities.filter(e => e.role === 'chaser');
+      const democrats = entities.filter(e => e.role === 'democrat');
+      const allChasersJailed = chasers.length > 0 && chasers.every(e => e.jailed);
+      const allDemocratsJailed = democrats.length > 0 && democrats.every(e => e.jailed);
+
+      if (allTeamBJailed || (allChasersJailed && allDemocratsJailed)) {
+        const desc = allTeamBJailed
+          ? 'All of Team B has been jailed!'
+          : 'Both the Chaser and Democrat have been jailed!';
+        endGame('A', 'Victory!', desc);
+      }
+    }
+
+    function endGame(winnerTeam, title, desc, explicitChaserName = null) {
+      gameActive = false;
+      AudioSys.win();
+      const chaser = entities.find(e => e.role === 'chaser');
+      const chaserName = explicitChaserName || (chaser ? chaser.name : 'Unknown');
+      if (MP.mode === 'host' && MP.conns.size > 0) {
+        for (const conn of MP.conns.values()) {
+          if (conn.open) {
+            try { conn.send({ type: 'gameover', winnerTeam, title, desc, chaserName }); } catch (_) {}
+          }
+        }
+      }
+      document.getElementById('winEmoji').textContent = winnerTeam === 'A' ? '👑' : '🗡️';
+      document.getElementById('winTeamLabel').textContent = winnerTeam === 'A' ? 'TEAM A WINS' : 'TEAM B WINS';
+      document.getElementById('winTeamLabel').className = `text-xs font-black uppercase tracking-widest ${winnerTeam === 'A' ? 'text-amber-300' : 'text-rose-400'}`;
+      document.getElementById('winTitle').textContent = title;
+      document.getElementById('winDesc').textContent = desc;
+      document.getElementById('chaserRevealName').textContent = chaserName;
+      gameOverOverlay.classList.remove('hidden');
+      hud.classList.add('hidden');
+      actionBar.classList.add('hidden');
+      staminaContainer.classList.add('hidden');
+    }
+
+    // =========================================================================
+    // 8. AI LOGIC
+    // =========================================================================
+    function computeAI(e, dt) {
+      let tx = 0, ty = 0;
+
+      // Active detour when stuck
+      if (e.detourTimer > 0) {
+        return steerAroundObstacles(e, e.detourX, e.detourY);
+      }
+
+      const kings = entities.filter(k => k.role === 'king' && !k.jailed);
+      const nearestKing = kings.sort((a, b) => dist(e, a) - dist(e, b))[0];
+      const freeTeamB = entities.filter(b => b.team === 'B' && !b.jailed);
+      const democrats = freeTeamB.filter(b => b.role === 'democrat');
+      const teamA = entities.filter(a => a.team === 'A' && !a.jailed);
+      const jailedAny = entities.filter(b => b.jailed);
+      const jailedDems = jailedAny.filter(b => b.role === 'democrat');
+
+      if (e.role === 'bodyguard') {
+        const aggFactor = config.guardAggression / 100;
+        // Immediately jail anyone in reach
+        const jt = getJailTarget(e);
+        if (jt) performJail(e, jt);
+
+        // Stamina hysteresis
+        if (e.guardBreakCd > 0 || e.stamina < 22) e.aiResting = true;
+        else if (e.stamina > 68) e.aiResting = false;
+
+        const chaseDemDist = 420 * aggFactor;
+        const interceptDist = 260 * aggFactor;
+        const targetDem = democrats.sort((a, b) => dist(e, a) - dist(e, b))[0];
+        const nearThreat = freeTeamB.sort((a, b) => dist(e, a) - dist(e, b))[0];
+
+        // Assign each bodyguard a unique escort slot around the King so they don't fuse
+        const guards = entities.filter(g => g.role === 'bodyguard' && !g.jailed);
+        const gIdx = Math.max(0, guards.indexOf(e));
+        const gCount = Math.max(1, guards.length);
+        const slotAngle = (gIdx / gCount) * Math.PI * 2 + elapsed * 0.25;
+
+        // Only the closest non-resting guard is allowed to peel off and chase,
+        // and only if the target is within a reasonable leash from the King.
+        const maxLeashFromKing = 260 + 220 * aggFactor;
+        const canLeaveKing = gCount === 1
+          ? !e.aiResting
+          : (!e.aiResting && guards.findIndex(g => !g.aiResting) === gIdx);
+        const distDemToKing = (targetDem && nearestKing) ? dist(targetDem, nearestKing) : Infinity;
+        const distThreatToKing = (nearThreat && nearestKing) ? dist(nearThreat, nearestKing) : Infinity;
+        const distToKing = nearestKing ? dist(e, nearestKing) : 0;
+
+        if (canLeaveKing && targetDem && dist(e, targetDem) < chaseDemDist && distDemToKing < maxLeashFromKing && aggFactor > 0.1) {
+          const dx = targetDem.x - e.x, dy = targetDem.y - e.y;
+          const m = Math.hypot(dx, dy) || 1;
+          tx = dx / m; ty = dy / m;
+        } else if (canLeaveKing && nearThreat && dist(e, nearThreat) < interceptDist && distThreatToKing < maxLeashFromKing && aggFactor > 0.1) {
+          const dx = nearThreat.x - e.x, dy = nearThreat.y - e.y;
+          const m = Math.hypot(dx, dy) || 1;
+          tx = dx / m; ty = dy / m;
+        } else if (nearestKing) {
+          if (e.aiResting) {
+            const restDist = 138;
+            const slotX = nearestKing.x + Math.cos(slotAngle) * restDist;
+            const slotY = nearestKing.y + Math.sin(slotAngle) * restDist;
+            const dx = slotX - e.x, dy = slotY - e.y;
+            const m = Math.hypot(dx, dy) || 1;
+            if (m > 14) { tx = dx / m; ty = dy / m; }
+          } else {
+            const escortDist = 44;
+            const slotX = nearestKing.x + Math.cos(slotAngle) * escortDist;
+            const slotY = nearestKing.y + Math.sin(slotAngle) * escortDist;
+            const dx = slotX - e.x, dy = slotY - e.y;
+            const m = Math.hypot(dx, dy) || 1;
+            if (m > 10) { tx = dx / m; ty = dy / m; }
+          }
+        }
+
+        // Separation force between bodyguards so they never stack into one
+        for (const other of guards) {
+          if (other.id === e.id) continue;
+          const dx = e.x - other.x, dy = e.y - other.y;
+          const d = Math.hypot(dx, dy);
+          if (d < 56 && d > 0.01) {
+            const push = (56 - d) / 56;
+            tx += (dx / d) * push * 1.35;
+            ty += (dy / d) * push * 1.35;
+          }
+        }
+      } else if (e.role === 'king') {
+        const jt = getJailTarget(e);
+        if (jt) performJail(e, jt);
+
+        const targetDem = democrats.sort((a, b) => dist(e, a) - dist(e, b))[0];
+        const nearB = freeTeamB.sort((a, b) => dist(e, a) - dist(e, b))[0];
+        const guarded = isKingGuarded(e);
+
+        if (targetDem && dist(e, targetDem) < 300 && guarded) {
+          const dx = targetDem.x - e.x, dy = targetDem.y - e.y;
+          const m = Math.hypot(dx, dy) || 1;
+          tx = dx / m; ty = dy / m;
+        } else if (nearB && dist(e, nearB) < 220 && !guarded) {
+          const dx = e.x - nearB.x, dy = e.y - nearB.y;
+          const m = Math.hypot(dx, dy) || 1;
+          tx = dx / m; ty = dy / m;
+        } else if (nearB && dist(e, nearB) < 240 && guarded) {
+          const dx = nearB.x - e.x, dy = nearB.y - e.y;
+          const m = Math.hypot(dx, dy) || 1;
+          tx = dx / m; ty = dy / m;
+        } else {
+          // Gentle patrol around courtyard
+          e.wanderTimer -= dt;
+          if (e.wanderTimer <= 0) {
+            e.wanderTimer = rand(1.8, 3.4);
+            const a = Math.random() * Math.PI * 2;
+            e.wanderX = Math.cos(a); e.wanderY = Math.sin(a);
+          }
+          tx = e.wanderX * 0.55; ty = e.wanderY * 0.55;
+        }
+      } else if (e.role === 'democrat') {
+        if (getFreeableTargets(e).length > 0) performFree(e);
+        const nearA = teamA.sort((a, b) => dist(e, a) - dist(e, b))[0];
+        if (nearA && dist(e, nearA) < 340) {
+          const dx = e.x - nearA.x, dy = e.y - nearA.y;
+          const m = Math.hypot(dx, dy) || 1;
+          tx = dx / m; ty = dy / m;
+        } else if (jailedAny.length > 0) {
+          // Route cleanly around the |_ hedge near the Jail
+          let goalX = JAIL_ZONE.x + JAIL_ZONE.w + 20;
+          let goalY = JAIL_ZONE.y + JAIL_ZONE.h / 2;
+          if (e.x > 520 && e.y > 140 && e.y < 520) {
+            goalX = 480; goalY = 440;
+          } else if (e.y > 500 && e.x > 260 && e.x < 590) {
+            goalX = 240; goalY = 440;
+          }
+          const dx = goalX - e.x, dy = goalY - e.y;
+          const m = Math.hypot(dx, dy) || 1;
+          tx = dx / m; ty = dy / m;
+        } else {
+          e.wanderTimer -= dt;
+          if (e.wanderTimer <= 0) {
+            e.wanderTimer = rand(1.4, 2.8);
+            const a = Math.random() * Math.PI * 2;
+            e.wanderX = Math.cos(a); e.wanderY = Math.sin(a);
+          }
+          tx = e.wanderX; ty = e.wanderY;
+        }
+      } else if (e.role === 'chaser') {
+        if (getFreeableTargets(e).length > 0) performFree(e);
+        if (nearestKing && !isKingGuarded(nearestKing) && dist(e, nearestKing) < 62) {
+          performFakeTag(e);
+        }
+        const kingGuarded = nearestKing ? isKingGuarded(nearestKing) : true;
+        const nearGuard = entities.filter(a => a.role === 'bodyguard' && !a.jailed)
+          .sort((a, b) => dist(e, a) - dist(e, b))[0];
+        const nearDanger = teamA.filter(a => a.role !== 'king' || kingGuarded)
+          .sort((a, b) => dist(e, a) - dist(e, b))[0];
+
+        if (nearestKing && !kingGuarded && (!nearGuard || dist(e, nearGuard) > 78 || dist(e, nearestKing) < 120)) {
+          // Sprint straight at the unguarded King
+          const dx = nearestKing.x - e.x, dy = nearestKing.y - e.y;
+          const m = Math.hypot(dx, dy) || 1;
+          tx = dx / m; ty = dy / m;
+        } else if (nearDanger && dist(e, nearDanger) < 250) {
+          // Evade Bodyguard / guarded King while curving slightly around obstacles
+          const dx = e.x - nearDanger.x, dy = e.y - nearDanger.y;
+          const m = Math.hypot(dx, dy) || 1;
+          tx = dx / m; ty = dy / m;
+          if (Math.random() < 0.004 && e.fakeTagCd <= 0) performFakeTag(e);
+        } else if (jailedDems.length > 0) {
+          // Rescue the jailed Democrat
+          let goalX = JAIL_ZONE.x + JAIL_ZONE.w + 20;
+          let goalY = JAIL_ZONE.y + JAIL_ZONE.h / 2;
+          if (e.x > 520 && e.y > 140 && e.y < 520) {
+            goalX = 480; goalY = 440;
+          } else if (e.y > 500 && e.x > 260 && e.x < 590) {
+            goalX = 240; goalY = 440;
+          }
+          const dx = goalX - e.x, dy = goalY - e.y;
+          const m = Math.hypot(dx, dy) || 1;
+          tx = dx / m; ty = dy / m;
+        } else if (nearestKing) {
+          // Actively orbit/stalk the King at a safe stalking distance waiting for a Guard Break
+          const d = dist(e, nearestKing);
+          const dx = nearestKing.x - e.x, dy = nearestKing.y - e.y;
+          const m = Math.hypot(dx, dy) || 1;
+          if (d > 380) {
+            tx = dx / m; ty = dy / m;
+          } else if (d < 260) {
+            tx = -dx / m; ty = -dy / m;
+          } else {
+            // Strafe around the King
+            const dir = (e.id % 2 === 0 ? 1 : -1);
+            tx = (-dy / m) * dir;
+            ty = (dx / m) * dir;
+          }
+        } else {
+          e.wanderTimer -= dt;
+          if (e.wanderTimer <= 0) {
+            e.wanderTimer = rand(1.4, 2.8);
+            const a = Math.random() * Math.PI * 2;
+            e.wanderX = Math.cos(a); e.wanderY = Math.sin(a);
+          }
+          tx = e.wanderX; ty = e.wanderY;
+        }
+      } else {
+        // Civilian
+        const nearA = teamA.sort((a, b) => dist(e, a) - dist(e, b))[0];
+        if (nearA && dist(e, nearA) < 220) {
+          const dx = e.x - nearA.x, dy = e.y - nearA.y;
+          const m = Math.hypot(dx, dy) || 1;
+          tx = dx / m; ty = dy / m;
+        } else {
+          e.wanderTimer -= dt;
+          if (e.wanderTimer <= 0) {
+            e.wanderTimer = rand(1.5, 3.5);
+            const a = Math.random() * Math.PI * 2;
+            e.wanderX = Math.cos(a); e.wanderY = Math.sin(a);
+          }
+          tx = e.wanderX * 0.7; ty = e.wanderY * 0.7;
+          if (Math.random() < 0.002 && e.fakeTagCd <= 0) performFakeTag(e);
+        }
+      }
+
+      return steerAroundObstacles(e, tx, ty);
+    }
+
+    // =========================================================================
+    // 9. GAME INITIALIZATION & UPDATE LOOP
+    // =========================================================================
+    function startGame() {
+      entities = [];
+      particles = [];
+      floatingTexts = [];
+      elapsed = 0;
+
+      const rolePool = [];
+      for (const [role, count] of Object.entries(config.counts)) {
+        for (let i = 0; i < count; i++) rolePool.push(role);
+      }
+      if (!rolePool.length) return;
+
+      const chosenRole = config.playerRole === 'random'
+        ? rolePool[Math.floor(Math.random() * rolePool.length)]
+        : config.playerRole;
+      const targetRole = config.counts[chosenRole] > 0 ? chosenRole : rolePool[0];
+      let playerAssigned = false;
+
+      for (let i = 0; i < rolePool.length; i++) {
+        const role = rolePool[i];
+        const meta = ROLE_META[role];
+        const isPlayer = !playerAssigned && role === targetRole;
+        if (isPlayer) playerAssigned = true;
+
+        let x, y;
+        if (meta.team === 'A') {
+          x = COURTYARD.x + rand(-110, 110);
+          y = COURTYARD.y + rand(-110, 110);
+        } else {
+          const a = Math.random() * Math.PI * 2;
+          const r = rand(460, 820);
+          x = clamp(COURTYARD.x + Math.cos(a) * r, 160, WORLD_W - 160);
+          y = clamp(COURTYARD.y + Math.sin(a) * r, 160, WORLD_H - 160);
+        }
+
+        entities.push({
+          id: i + 1,
+          name: isPlayer ? 'YOU' : NAMES[i % NAMES.length],
+          role,
+          team: meta.team,
+          isPlayer,
+          x, y, vx: 0, vy: 0,
+          facing: 0,
+          jailed: false,
+          stamina: 100,
+          isGuarding: false,
+          guardTargetId: null,
+          reattachCd: 0,
+          guardBreakCd: 0,
+          aiResting: false,
+          fakeTagCd: 0,
+          fakeTagAnim: 0,
+          wanderTimer: 0,
+          wanderX: 0, wanderY: 0,
+          lastCheckX: x, lastCheckY: y,
+          stuckTimer: 0,
+          detourTimer: 0,
+          detourX: 0, detourY: 0,
+        });
+      }
+
+      const dems = entities.filter(e => e.role === 'democrat').map(e => e.name);
+      if (dems.length) showAnnouncement(`Democrat revealed: ${dems.join(', ')}`, 6);
+      else announcementBar.classList.add('hidden');
+
+      // Assign connected PeerJS clients to non-host entities
+      if (MP.mode === 'host' && MP.conns.size > 0) {
+        const available = entities.filter(e => !e.isPlayer);
+        let idx = 0;
+        for (const [peerId, conn] of MP.conns.entries()) {
+          const slot = available[idx++];
+          if (!slot || !conn.open) continue;
+          slot.peerId = peerId;
+          slot.name = `P${idx + 1}`;
+          try {
+            conn.send({
+              type: 'start',
+              yourId: slot.id,
+              config: {
+                reattachCooldown: config.reattachCooldown,
+                guardBreakCooldown: config.guardBreakCooldown,
+              },
+              announcement: dems.length ? `Democrat revealed: ${dems.join(', ')}` : '',
+            });
+          } catch (_) {}
+        }
+      }
+
+      lobbyOverlay.classList.add('hidden');
+      gameOverOverlay.classList.add('hidden');
+      hud.classList.remove('hidden');
+      actionBar.classList.remove('hidden');
+      gameActive = true;
+      updateHUD();
+    }
+
+    function update(dt) {
+      elapsed += dt;
+      if (announceTimer > 0) {
+        announceTimer -= dt;
+        if (announceTimer <= 0) announcementBar.classList.add('hidden');
+      }
+
+      // Client only sends local input to the host and waits for state snapshots
+      if (MP.mode === 'client') {
+        let dirX = 0, dirY = 0;
+        if (keys['w'] || keys['arrowup']) dirY -= 1;
+        if (keys['s'] || keys['arrowdown']) dirY += 1;
+        if (keys['a'] || keys['arrowleft']) dirX -= 1;
+        if (keys['d'] || keys['arrowright']) dirX += 1;
+        if (touchDir.active) { dirX = touchDir.x; dirY = touchDir.y; }
+        const m = Math.hypot(dirX, dirY);
+        if (m > 1) { dirX /= m; dirY /= m; }
+        if (MP.hostConn?.open && elapsed - MP.lastClientInput > 0.04) {
+          MP.lastClientInput = elapsed;
+          try { MP.hostConn.send({ type: 'input', x: dirX, y: dirY }); } catch (_) {}
+        }
+        return;
+      }
+
+      const player = getPlayer();
+
+      for (const e of entities) {
+        if (e.fakeTagCd > 0) e.fakeTagCd = Math.max(0, e.fakeTagCd - dt);
+        if (e.fakeTagAnim > 0) e.fakeTagAnim = Math.max(0, e.fakeTagAnim - dt);
+        if (e.reattachCd > 0) e.reattachCd = Math.max(0, e.reattachCd - dt);
+        if (e.guardBreakCd > 0) e.guardBreakCd = Math.max(0, e.guardBreakCd - dt);
+        if (e.detourTimer > 0) e.detourTimer = Math.max(0, e.detourTimer - dt);
+
+        if (e.jailed) {
+          e.vx = 0; e.vy = 0;
+          e.isGuarding = false;
+          continue;
+        }
+
+        let dirX = 0, dirY = 0;
+        if (e.isPlayer) {
+          if (keys['w'] || keys['arrowup']) dirY -= 1;
+          if (keys['s'] || keys['arrowdown']) dirY += 1;
+          if (keys['a'] || keys['arrowleft']) dirX -= 1;
+          if (keys['d'] || keys['arrowright']) dirX += 1;
+          if (touchDir.active) { dirX = touchDir.x; dirY = touchDir.y; }
+          const m = Math.hypot(dirX, dirY);
+          if (m > 1) { dirX /= m; dirY /= m; }
+        } else if (e.peerId && MP.remoteInputs.has(e.peerId)) {
+          const inp = MP.remoteInputs.get(e.peerId);
+          dirX = inp.x || 0;
+          dirY = inp.y || 0;
+          const m = Math.hypot(dirX, dirY);
+          if (m > 1) { dirX /= m; dirY /= m; }
+        } else {
+          const ai = computeAI(e, dt);
+          dirX = ai.x; dirY = ai.y;
+        }
+
+        const speed = e.role === 'king'
+          ? config.kingSpeed
+          : (e.role === 'bodyguard' ? config.guardSpeed : config.teamBSpeed);
+
+        const targetVx = dirX * speed;
+        const targetVy = dirY * speed;
+        const smooth = e.isPlayer ? 1 : clamp(dt * 8.5, 0, 1);
+        e.vx = lerp(e.vx, targetVx, smooth);
+        e.vy = lerp(e.vy, targetVy, smooth);
+
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        if (Math.hypot(e.vx, e.vy) > 12) e.facing = Math.atan2(e.vy, e.vx);
+        resolveObstacles(e);
+
+        // Stuck detector for AI bots
+        if (!e.isPlayer && Math.hypot(targetVx, targetVy) > 20) {
+          e.stuckTimer += dt;
+          if (e.stuckTimer > 0.35) {
+            const moved = Math.hypot(e.x - e.lastCheckX, e.y - e.lastCheckY);
+            if (moved < 24) {
+              const perp = Math.random() < 0.5 ? 1 : -1;
+              e.detourX = -dirY * perp;
+              e.detourY = dirX * perp;
+              e.detourTimer = 0.85;
+            }
+            e.lastCheckX = e.x;
+            e.lastCheckY = e.y;
+            e.stuckTimer = 0;
+          }
+        }
+      }
+
+      // Guard Link & Shield Energy / Stamina mechanic
+      for (const g of entities) {
+        if (g.role !== 'bodyguard' || g.jailed) { g.isGuarding = false; g.guardTargetId = null; continue; }
+        const nearKing = entities.find(k => k.role === 'king' && !k.jailed && dist(g, k) <= GUARD_LINK_DIST);
+
+        if (g.guardBreakCd <= 0 && g.reattachCd <= 0 && nearKing) {
+          g.isGuarding = true;
+          g.guardTargetId = nearKing.id;
+          g.stamina = Math.max(0, g.stamina - 22 * dt);
+          if (g.stamina <= 0) {
+            g.isGuarding = false;
+            g.guardTargetId = null;
+            g.guardBreakCd = config.guardBreakCooldown;
+            g.reattachCd = config.reattachCooldown;
+            AudioSys.guardBreak();
+            spawnFloatingText(g.x, g.y - 26, 'GUARD BREAK!', '#38bdf8');
+          }
+        } else {
+          if (g.isGuarding) {
+            g.reattachCd = Math.max(g.reattachCd, config.reattachCooldown);
+          }
+          g.isGuarding = false;
+          g.guardTargetId = null;
+          g.stamina = Math.min(100, g.stamina + 26 * dt);
+        }
+      }
+
+      // Update particles & floating texts
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        p.vx *= 0.94; p.vy *= 0.94;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const t = floatingTexts[i];
+        t.y -= 28 * dt;
+        t.life -= dt;
+        if (t.life <= 0) floatingTexts.splice(i, 1);
+      }
+
+      // Smooth camera follow
+      if (player) {
+        camera.x = lerp(camera.x, player.x, clamp(dt * 7.5, 0, 1));
+        camera.y = lerp(camera.y, player.y, clamp(dt * 7.5, 0, 1));
+      }
+      camera.x = clamp(camera.x, vw / 2, Math.max(vw / 2, WORLD_W - vw / 2));
+      camera.y = clamp(camera.y, vh / 2, Math.max(vh / 2, WORLD_H - vh / 2));
+
+      if (MP.mode === 'host' && MP.conns.size > 0) {
+        MP.syncTimer += dt;
+        if (MP.syncTimer >= 0.05) {
+          MP.syncTimer = 0;
+          broadcastStateToClients();
+        }
+      }
+
+      updateHUD();
+    }
+
+    function updateHUD() {
+      const p = getPlayer();
+      if (!p) return;
+      const meta = ROLE_META[p.role];
+      document.getElementById('hudRoleIcon').textContent = meta.icon;
+      document.getElementById('hudRoleName').textContent = meta.label.toUpperCase();
+      document.getElementById('hudTeamBadge').textContent = `TEAM ${p.team}`;
+      document.getElementById('hudTeamBadge').className = p.team === 'A'
+        ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30'
+        : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-400/30';
+
+      const teamB = entities.filter(e => e.team === 'B');
+      const jailedB = teamB.filter(e => e.jailed).length;
+      document.getElementById('hudJailedCount').textContent = `${jailedB}/${teamB.length}`;
+
+      const chaserAlive = entities.some(e => e.role === 'chaser' && !e.jailed);
+      const demAlive = entities.some(e => e.role === 'democrat' && !e.jailed);
+      document.getElementById('hudVipStatus').textContent = (chaserAlive && demAlive) ? '🎯 Both Free' : (chaserAlive ? '🗡️ Chaser Free' : '🗝️ Dem Free');
+
+      if (p.jailed) {
+        document.getElementById('hudStatusText').textContent = 'IN JAIL — Wait for rescue!';
+      } else if (p.role === 'king') {
+        document.getElementById('hudStatusText').textContent = isKingGuarded(p) ? 'Guarded! Jail anyone nearby' : 'Unguarded! Avoid the Chaser';
+      } else if (p.role === 'bodyguard') {
+        document.getElementById('hudStatusText').textContent = p.guardBreakCd > 0 ? `Guard Break (${p.guardBreakCd.toFixed(1)}s)` : (p.isGuarding ? 'Shielding King' : 'Protect the King & jail Team B');
+      } else if (p.role === 'chaser') {
+        document.getElementById('hudStatusText').textContent = 'Tag an unguarded King (SPACE) or free Democrat';
+      } else if (p.role === 'democrat') {
+        document.getElementById('hudStatusText').textContent = 'Free jailed teammates (E) & stay hidden';
+      } else {
+        document.getElementById('hudStatusText').textContent = 'Fake Tag (SPACE) to distract Team A!';
+      }
+
+      // Action Buttons
+      jailBtn.classList.toggle('hidden', p.team !== 'A');
+      if (p.team === 'A') jailBtn.disabled = p.jailed || !getJailTarget(p);
+
+      fakeTagBtn.classList.toggle('hidden', p.team !== 'B');
+      if (p.team === 'B') {
+        fakeTagBtnLabel.textContent = p.role === 'chaser' ? 'TAG / FAKE' : 'FAKE TAG';
+        const canRealTag = p.role === 'chaser' && entities.some(k => k.role === 'king' && !k.jailed && !isKingGuarded(k) && dist(p, k) < 62);
+        fakeTagBtn.disabled = p.jailed || (!canRealTag && p.fakeTagCd > 0);
+      }
+
+      const canFreeRole = p.role === 'democrat' || p.role === 'chaser';
+      freeBtn.classList.toggle('hidden', !canFreeRole);
+      if (canFreeRole) freeBtn.disabled = p.jailed || getFreeableTargets(p).length === 0;
+
+      // Shield Energy bar
+      const showStamina = p.role === 'bodyguard';
+      staminaContainer.classList.toggle('hidden', !showStamina);
+      if (showStamina) {
+        staminaFill.style.width = `${Math.round(p.stamina)}%`;
+        staminaLabel.textContent = p.guardBreakCd > 0 ? 'BREAK!' : `${Math.round(p.stamina)}%`;
+      }
+    }
+
+    // =========================================================================
+    // 10. RENDERING
+    // =========================================================================
+    function drawEntity(e, viewer) {
+      const meta = ROLE_META[e.role];
+      const revealChaser = viewer && viewer.team === 'B' && e.role === 'chaser';
+      const fill = (e.role === 'chaser' && !revealChaser) ? ROLE_META.civilian.color : meta.color;
+      const showIcon = (e.role === 'chaser' && !revealChaser) ? ROLE_META.civilian.icon : meta.icon;
+
+      let ring = null;
+      if (e.isPlayer) ring = '#f8fafc';
+      else if (e.role === 'democrat') ring = '#10b981';
+      else if (revealChaser) ring = '#f43f5e';
+      if (e.fakeTagAnim > 0) ring = '#fb7185';
+
+      const speed = Math.hypot(e.vx, e.vy);
+      const isMoving = !e.jailed && speed > 15;
+      const stride = isMoving ? Math.sin(elapsed * 13 + e.id * 1.7) : 0;
+      const bob = isMoving ? Math.abs(Math.cos(elapsed * 13 + e.id * 1.7)) * 1.8 : 0;
+      const bodyColor = e.jailed ? '#475569' : fill;
+      const outlineColor = e.jailed ? '#f59e0b' : '#0f172a';
+
+      // Ground shadow
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(e.x, e.y + 15, 18, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Identity / status ring
+      if (ring) {
+        ctx.strokeStyle = ring;
+        ctx.lineWidth = e.isPlayer ? 3.5 : 2.5;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, 24 + (e.fakeTagAnim > 0 ? 8 : 0), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Bodyguard re-attach cooldown arc
+      if (e.role === 'bodyguard' && e.reattachCd > 0 && config.reattachCooldown > 0) {
+        const frac = clamp(e.reattachCd / config.reattachCooldown, 0, 1);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.stroke();
+      }
+
+      // Humanoid top-down character
+      ctx.save();
+      ctx.translate(e.x, e.y - bob);
+      ctx.rotate(e.facing + Math.PI / 2);
+
+      // Boots / walking feet
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.ellipse(-6, 5 + stride * 4, 4.5, 6, 0, 0, Math.PI * 2);
+      ctx.ellipse(6, 5 - stride * 4, 4.5, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Shoulders / torso
+      ctx.fillStyle = bodyColor;
+      ctx.strokeStyle = outlineColor;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(-14, -7, 28, 15, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Swinging arms
+      ctx.fillStyle = bodyColor;
+      ctx.beginPath();
+      ctx.ellipse(-15, -stride * 4.5, 4.2, 6.5, 0.15, 0, Math.PI * 2);
+      ctx.ellipse(15, stride * 4.5, 4.2, 6.5, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Head
+      ctx.fillStyle = e.jailed ? '#94a3b8' : '#fde68a';
+      ctx.beginPath();
+      ctx.arc(0, -1, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Hair / cap highlight
+      ctx.fillStyle = e.jailed ? '#334155' : (e.role === 'king' ? '#fbbf24' : '#1e293b');
+      ctx.beginPath();
+      ctx.arc(0, 1.5, 9, 0.15 * Math.PI, 0.85 * Math.PI, true);
+      ctx.fill();
+
+      ctx.restore();
+
+      // Role icon badge above head
+      ctx.font = '14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(showIcon, e.x, e.y - 26);
+
+      // Nameplate pill
+      ctx.font = '700 11px Inter, sans-serif';
+      const nw = ctx.measureText(e.name).width + 12;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+      ctx.beginPath();
+      ctx.roundRect(e.x - nw / 2, e.y + 19, nw, 17, 6);
+      ctx.fill();
+      ctx.fillStyle = e.isPlayer ? '#38bdf8' : '#f8fafc';
+      ctx.fillText(e.name, e.x, e.y + 27.5);
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, vw, vh);
+      ctx.save();
+      ctx.translate(Math.round(vw / 2 - camera.x), Math.round(vh / 2 - camera.y));
+
+      // World Background (deep forest border)
+      ctx.fillStyle = '#0f291e';
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+      // Outdoor sunlit grass field
+      const groundGrad = ctx.createRadialGradient(COURTYARD.x, COURTYARD.y, 180, COURTYARD.x, COURTYARD.y, 1750);
+      groundGrad.addColorStop(0, '#4ade80');
+      groundGrad.addColorStop(0.28, '#22c55e');
+      groundGrad.addColorStop(0.7, '#16a34a');
+      groundGrad.addColorStop(1, '#14532d');
+      ctx.fillStyle = groundGrad;
+      ctx.fillRect(20, 20, WORLD_W - 40, WORLD_H - 40);
+
+      // Subtle grass lawn stripes & sunlit patches
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+      for (let x = 20; x < WORLD_W - 20; x += 120) {
+        ctx.fillRect(x, 20, 60, WORLD_H - 40);
+      }
+      ctx.fillStyle = 'rgba(20, 83, 45, 0.18)';
+      for (let i = 0; i < 28; i++) {
+        const px = 120 + ((i * 397) % (WORLD_W - 240));
+        const py = 120 + ((i * 283) % (WORLD_H - 240));
+        ctx.beginPath();
+        ctx.ellipse(px, py, 44 + (i % 4) * 16, 22 + (i % 3) * 10, (i % 5) * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Dirt & Stone Garden Pathways (Cross Hallways)
+      ctx.fillStyle = '#a1887f';
+      ctx.fillRect(0, COURTYARD.y - 84, WORLD_W, 168);
+      ctx.fillRect(COURTYARD.x - 84, 0, 168, WORLD_H);
+      ctx.fillStyle = '#d7ccc8';
+      ctx.fillRect(0, COURTYARD.y - 70, WORLD_W, 140);
+      ctx.fillRect(COURTYARD.x - 70, 0, 140, WORLD_H);
+
+      // Flagstone path seams
+      ctx.strokeStyle = 'rgba(93, 64, 55, 0.22)';
+      ctx.lineWidth = 2;
+      for (let x = 0; x <= WORLD_W; x += 90) {
+        ctx.beginPath();
+        ctx.moveTo(x, COURTYARD.y - 70);
+        ctx.lineTo(x, COURTYARD.y + 70);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= WORLD_H; y += 90) {
+        ctx.beginPath();
+        ctx.moveTo(COURTYARD.x - 70, y);
+        ctx.lineTo(COURTYARD.x + 70, y);
+        ctx.stroke();
+      }
+
+      // Central Garden Plaza
+      const plazaGrad = ctx.createRadialGradient(COURTYARD.x, COURTYARD.y, 20, COURTYARD.x, COURTYARD.y, COURTYARD.r);
+      plazaGrad.addColorStop(0, '#f5f5f4');
+      plazaGrad.addColorStop(0.82, '#d6d3d1');
+      plazaGrad.addColorStop(1, '#a8a29e');
+      ctx.beginPath();
+      ctx.arc(COURTYARD.x, COURTYARD.y, COURTYARD.r, 0, Math.PI * 2);
+      ctx.fillStyle = plazaGrad;
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#78716c';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(COURTYARD.x, COURTYARD.y, 148, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(22, 163, 74, 0.45)';
+      ctx.lineWidth = 5;
+      ctx.setLineDash([18, 14]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = 'rgba(41, 37, 36, 0.16)';
+      ctx.font = '800 40px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('PARK', COURTYARD.x, COURTYARD.y + 2);
+
+      // Jail Compound
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(JAIL_ZONE.x, JAIL_ZONE.y, JAIL_ZONE.w, JAIL_ZONE.h, 18);
+      ctx.fill();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.lineWidth = 3;
+      for (let bx = JAIL_ZONE.x + 28; bx < JAIL_ZONE.x + JAIL_ZONE.w; bx += 32) {
+        ctx.beginPath();
+        ctx.moveTo(bx, JAIL_ZONE.y);
+        ctx.lineTo(bx, JAIL_ZONE.y + JAIL_ZONE.h);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '900 18px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('JAIL', JAIL_ZONE.x + JAIL_ZONE.w / 2, JAIL_ZONE.y + 24);
+
+      // Obstacles (Tree-lined Hallways, Leafy Trees & Stone Pillars)
+      for (const o of OBSTACLES) {
+        ctx.fillStyle = 'rgba(20, 83, 45, 0.38)';
+        ctx.beginPath();
+        ctx.roundRect(o.x + 8, o.y + 10, o.w, o.h, 16);
+        ctx.fill();
+
+        if (o.type === 'hedge') {
+          ctx.fillStyle = '#14532d';
+          ctx.beginPath();
+          ctx.roundRect(o.x, o.y, o.w, o.h, 18);
+          ctx.fill();
+          const horizontal = o.w >= o.h;
+          const step = 42;
+          const count = Math.max(1, Math.floor((horizontal ? o.w : o.h) / step));
+          for (let i = 0; i <= count; i++) {
+            const cx = horizontal ? o.x + 22 + i * ((o.w - 44) / Math.max(1, count)) : o.x + o.w / 2;
+            const cy = horizontal ? o.y + o.h / 2 : o.y + 22 + i * ((o.h - 44) / Math.max(1, count));
+            ctx.fillStyle = '#15803d';
+            ctx.beginPath(); ctx.arc(cx, cy, 26, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#22c55e';
+            ctx.beginPath(); ctx.arc(cx - 5, cy - 5, 16, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#4ade80';
+            ctx.beginPath(); ctx.arc(cx - 8, cy - 8, 7, 0, Math.PI * 2); ctx.fill();
+          }
+        } else if (o.type === 'tree') {
+          const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+          ctx.fillStyle = '#14532d';
+          ctx.beginPath(); ctx.arc(cx, cy, o.w * 0.52, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#16a34a';
+          ctx.beginPath(); ctx.arc(cx - 3, cy - 4, o.w * 0.44, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#4ade80';
+          ctx.beginPath(); ctx.arc(cx - 10, cy - 12, o.w * 0.24, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.fillStyle = '#78716c';
+          ctx.beginPath(); ctx.roundRect(o.x, o.y, o.w, o.h, 10); ctx.fill();
+          ctx.fillStyle = '#a8a29e';
+          ctx.beginPath(); ctx.roundRect(o.x + 6, o.y + 6, o.w - 12, o.h - 14, 7); ctx.fill();
+          ctx.strokeStyle = '#57534e'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.roundRect(o.x + 2, o.y + 2, o.w - 4, o.h - 4, 10); ctx.stroke();
+        }
+      }
+
+      // World border
+      ctx.strokeStyle = '#052e16';
+      ctx.lineWidth = 18;
+      ctx.strokeRect(9, 9, WORLD_W - 18, WORLD_H - 18);
+
+      // Guard Link Beams
+      for (const g of entities) {
+        if (g.isGuarding && g.guardTargetId != null) {
+          const king = entities.find(k => k.id === g.guardTargetId);
+          if (king) {
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(g.x, g.y);
+            ctx.lineTo(king.x, king.y);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // Entities
+      const viewer = getPlayer();
+      const sorted = [...entities].sort((a, b) => a.y - b.y);
+      for (const e of sorted) drawEntity(e, viewer);
+
+      // Particles
+      for (const p of particles) {
+        ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // Floating texts
+      ctx.font = '800 14px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      for (const t of floatingTexts) {
+        ctx.globalAlpha = clamp(t.life / t.maxLife, 0, 1);
+        ctx.fillStyle = t.color;
+        ctx.fillText(t.text, t.x, t.y);
+      }
+      ctx.globalAlpha = 1;
+
+      ctx.restore();
+
+      // Minimap (scales down on small mobile screens & moves top-right under HUD)
+      if (gameActive) {
+        const isMobile = vw < 640;
+        const mw = isMobile ? 104 : 156;
+        const mh = isMobile ? 78 : 117;
+        const mx = vw - mw - (isMobile ? 12 : 16);
+        const my = isMobile ? 72 : vh - mh - 16;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(mx, my, mw, mh, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        // Jail box on minimap
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
+        ctx.fillRect(mx + (JAIL_ZONE.x / WORLD_W) * mw, my + (JAIL_ZONE.y / WORLD_H) * mh, (JAIL_ZONE.w / WORLD_W) * mw, (JAIL_ZONE.h / WORLD_H) * mh);
+
+        for (const e of entities) {
+          const revealChaser = viewer && viewer.team === 'B' && e.role === 'chaser';
+          let dotColor = (e.role === 'chaser' && !revealChaser) ? ROLE_META.civilian.color : ROLE_META[e.role].color;
+          if (e.isPlayer) dotColor = '#ffffff';
+          ctx.fillStyle = e.jailed ? '#64748b' : dotColor;
+          ctx.beginPath();
+          ctx.arc(mx + (e.x / WORLD_W) * mw, my + (e.y / WORLD_H) * mh, e.isPlayer ? 4 : 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Virtual Touch Joystick (shown while dragging on mobile/touchscreens)
+      if (gameActive && touchDir.active) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(touchDir.startX, touchDir.startY, 48, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(touchDir.currX, touchDir.currY, 21, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function gameLoop(ts) {
+      if (!lastTime) lastTime = ts;
+      const dt = Math.min(0.05, (ts - lastTime) / 1000);
+      lastTime = ts;
+      if (gameActive) update(dt);
+      render();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // =========================================================================
+    // 11. LOBBY UI & BUTTON LISTENERS
+    // =========================================================================
+    function buildLobbyUI() {
+      const rolePicker = document.getElementById('rolePicker');
+      rolePicker.innerHTML = '';
+
+      // Random role button
+      const randActive = config.playerRole === 'random';
+      const randBtn = document.createElement('button');
+      randBtn.className = `rounded-xl p-2 text-center border transition ${
+        randActive
+          ? 'bg-sky-500/20 border-sky-400 text-white shadow'
+          : 'bg-slate-900/70 border-slate-700/60 text-slate-300 hover:bg-slate-800'
+      }`;
+      randBtn.innerHTML = `<div class="text-xl">🎲</div><div class="text-[11px] font-bold mt-0.5">Random</div>`;
+      randBtn.onclick = () => { config.playerRole = 'random'; buildLobbyUI(); };
+      rolePicker.appendChild(randBtn);
+
+      for (const [role, meta] of Object.entries(ROLE_META)) {
+        const active = config.playerRole === role;
+        const btn = document.createElement('button');
+        btn.className = `rounded-xl p-2 text-center border transition ${
+          active
+            ? 'bg-sky-500/20 border-sky-400 text-white shadow'
+            : 'bg-slate-900/70 border-slate-700/60 text-slate-300 hover:bg-slate-800'
+        }`;
+        btn.innerHTML = `<div class="text-xl">${meta.icon}</div><div class="text-[11px] font-bold mt-0.5">${meta.label}</div>`;
+        btn.onclick = () => { config.playerRole = role; buildLobbyUI(); };
+        rolePicker.appendChild(btn);
+      }
+
+      const container = document.getElementById('roleCountsContainer');
+      container.innerHTML = '';
+
+      for (const [role, meta] of Object.entries(ROLE_META)) {
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between text-xs font-semibold';
+        row.innerHTML = `
+          <div class="flex items-center gap-2">
+            <span>${meta.icon}</span>
+            <span class="text-slate-200">${meta.label}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button data-role="${role}" data-delta="-1" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/60 font-bold">-</button>
+            <span class="w-5 text-center font-extrabold text-white">${config.counts[role]}</span>
+            <button data-role="${role}" data-delta="1" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/60 font-bold">+</button>
+          </div>
+        `;
+        row.querySelectorAll('button').forEach(b => {
+          b.onclick = () => {
+            const r = b.dataset.role;
+            const d = Number(b.dataset.delta);
+            config.counts[r] = clamp(config.counts[r] + d, ROLE_META[r].min, ROLE_META[r].max);
+            buildLobbyUI();
+          };
+        });
+        container.appendChild(row);
+      }
+    }
+
+    // Sliders
+    document.getElementById('reattachSlider').oninput = (e) => {
+      config.reattachCooldown = parseFloat(e.target.value);
+      document.getElementById('reattachVal').textContent = `${config.reattachCooldown.toFixed(1)}s`;
+    };
+    document.getElementById('breakSlider').oninput = (e) => {
+      config.guardBreakCooldown = parseFloat(e.target.value);
+      document.getElementById('breakVal').textContent = `${config.guardBreakCooldown.toFixed(1)}s`;
+    };
+    document.getElementById('aggressionSlider').oninput = (e) => {
+      config.guardAggression = parseInt(e.target.value, 10);
+      document.getElementById('aggressionVal').textContent = `${config.guardAggression}%`;
+    };
+    document.getElementById('kingSpeedSlider').oninput = (e) => {
+      config.kingSpeed = parseInt(e.target.value, 10);
+      document.getElementById('kingSpeedVal').textContent = config.kingSpeed;
+    };
+    document.getElementById('guardSpeedSlider').oninput = (e) => {
+      config.guardSpeed = parseInt(e.target.value, 10);
+      document.getElementById('guardSpeedVal').textContent = config.guardSpeed;
+    };
+    document.getElementById('teamBSpeedSlider').oninput = (e) => {
+      config.teamBSpeed = parseInt(e.target.value, 10);
+      document.getElementById('teamBSpeedVal').textContent = config.teamBSpeed;
+    };
+
+    function bindActionBtn(btn, handler) {
+      btn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!btn.disabled) handler();
+      }, { passive: false });
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (!btn.disabled) handler();
+      });
+    }
+
+    bindActionBtn(jailBtn, () => {
+      const p = getPlayer();
+      if (!p) return;
+      if (MP.mode === 'client' && MP.hostConn?.open) { MP.hostConn.send({ type: 'action', action: 'jail' }); return; }
+      performJail(p);
+    });
+    bindActionBtn(fakeTagBtn, () => {
+      const p = getPlayer();
+      if (!p) return;
+      if (MP.mode === 'client' && MP.hostConn?.open) { MP.hostConn.send({ type: 'action', action: 'fake' }); return; }
+      performFakeTag(p);
+    });
+    bindActionBtn(freeBtn, () => {
+      const p = getPlayer();
+      if (!p) return;
+      if (MP.mode === 'client' && MP.hostConn?.open) { MP.hostConn.send({ type: 'action', action: 'free' }); return; }
+      performFree(p);
+    });
+    document.getElementById('hostBtn').onclick = hostRoom;
+    document.getElementById('joinBtn').onclick = joinRoom;
+    document.getElementById('startGameBtn').onclick = startGame;
+    document.getElementById('restartBtn').onclick = startGame;
+    document.getElementById('playAgainBtn').onclick = startGame;
+    document.getElementById('menuBtn').onclick = () => {
+      gameActive = false;
+      hud.classList.add('hidden');
+      actionBar.classList.add('hidden');
+      staminaContainer.classList.add('hidden');
+      lobbyOverlay.classList.remove('hidden');
+    };
+    document.getElementById('backToLobbyBtn').onclick = () => {
+      gameOverOverlay.classList.add('hidden');
+      lobbyOverlay.classList.remove('hidden');
+    };
+    document.getElementById('muteBtn').onclick = (e) => {
+      const m = AudioSys.toggleMute();
+      e.target.textContent = m ? '🔇' : '🔊';
+    };
+
+    window.onload = function () {
+      resizeCanvas();
+      buildLobbyUI();
+      requestAnimationFrame(gameLoop);
+    };
+  </script>
+</body>
+</html>
