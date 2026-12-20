@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head
+<head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Undercover — Stealth, Escort & Deduction</title>
@@ -78,7 +78,7 @@
 
     <!-- Right: Counters & Utility Buttons -->
     <div class="flex items-center gap-2 pointer-events-auto">
-      <div class="glass-panel rounded-2xl px-3 py-2 flex items-center gap-3 text-xs font-bold">
+      <div id="hudCounters" class="glass-panel rounded-2xl px-3 py-2 flex items-center gap-3 text-xs font-bold">
         <div class="flex items-center gap-1.5 text-amber-300" title="Jailed / Total Team B">
           <span>🔒</span><span id="hudJailedCount">0/9</span>
         </div>
@@ -87,6 +87,9 @@
           <span id="hudVipStatus">🎯 Active</span>
         </div>
       </div>
+      <button id="mapBtn" class="hidden glass-panel rounded-xl px-3 h-10 text-xs font-bold hover:bg-slate-800 transition flex items-center gap-1.5" title="Toggle Ship Map (M)">
+        <span>🗺️</span><span class="hidden sm:inline">Map</span>
+      </button>
       <button id="muteBtn" class="glass-panel rounded-xl w-10 h-10 flex items-center justify-center text-base hover:bg-slate-800 transition" title="Toggle Sound">🔊</button>
       <button id="restartBtn" class="glass-panel rounded-xl px-3 h-10 text-xs font-bold hover:bg-slate-800 transition" title="Restart Round">↻</button>
       <button id="menuBtn" class="glass-panel rounded-xl px-3 h-10 text-xs font-bold hover:bg-slate-800 transition" title="Lobby">Lobby</button>
@@ -176,7 +179,7 @@
             <h1 class="text-3xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-amber-300 via-sky-300 to-emerald-300 bg-clip-text text-transparent">
               UNDERCOVER
             </h1>
-            <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-slate-800 border border-slate-600/70 text-sky-300">v2.5</span>
+            <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-slate-800 border border-slate-600/70 text-sky-300">v3.2</span>
           </div>
           <p class="text-xs sm:text-sm text-slate-300 mt-0.5">
             Team A jails Team B (or both Chaser &amp; Democrat). Team B wins if the Chaser tags an unguarded King.
@@ -194,6 +197,27 @@
         <div id="lobbyRoster" class="flex flex-wrap gap-2">
           <!-- Populated by JS -->
         </div>
+      </div>
+
+      <!-- Map / Game Mode Selector -->
+      <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <button id="modeClassicBtn" class="rounded-2xl p-3 text-left border-2 transition flex items-center gap-3 bg-sky-500/15 border-sky-400 text-white">
+          <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-xl shrink-0">🏝️</div>
+          <div class="leading-tight">
+            <div class="text-xs sm:text-sm font-black tracking-wide">CLASSIC ISLAND</div>
+            <div class="text-[11px] text-slate-300 mt-0.5">Full vision • Cozy tropical map</div>
+          </div>
+        </button>
+        <button id="modeImposterBtn" class="rounded-2xl p-3 text-left border-2 transition flex items-center gap-3 bg-slate-900/70 border-slate-700/70 text-slate-300 hover:bg-slate-800/80">
+          <div class="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-xl shrink-0">🚀</div>
+          <div class="leading-tight">
+            <div class="flex items-center gap-1.5">
+              <span class="text-xs sm:text-sm font-black tracking-wide">IMPOSTER MODE</span>
+              <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-300">NEW</span>
+            </div>
+            <div class="text-[11px] text-slate-300 mt-0.5">No minimap • Vision radius • Ship map</div>
+          </div>
+        </button>
       </div>
 
       <!-- Choose Your Role -->
@@ -241,6 +265,14 @@
 
           <div>
             <div class="flex justify-between text-xs font-semibold">
+              <span class="text-slate-300">Guard Touch Duration</span>
+              <span id="guardDurationVal" class="text-sky-300 font-bold">4.5s</span>
+            </div>
+            <input id="guardDurationSlider" type="range" min="1" max="12" step="0.5" value="4.5" class="w-full slider-accent mt-1">
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs font-semibold">
               <span class="text-slate-300">Bodyguard Aggression</span>
               <span id="aggressionVal" class="text-rose-300 font-bold">100%</span>
             </div>
@@ -268,6 +300,13 @@
                 <span id="teamBSpeedVal" class="text-emerald-300 font-bold">226</span>
               </div>
               <input id="teamBSpeedSlider" type="range" min="150" max="320" step="2" value="226" class="w-full slider-accent mt-0.5">
+            </div>
+            <div id="visionSettingRow" class="hidden pt-1 border-t border-slate-800">
+              <div class="flex justify-between text-xs font-semibold">
+                <span class="text-rose-300">Vision Radius</span>
+                <span id="visionVal" class="text-rose-300 font-bold">480px</span>
+              </div>
+              <input id="visionSlider" type="range" min="260" max="720" step="10" value="480" class="w-full slider-accent mt-0.5">
             </div>
           </div>
         </div>
@@ -351,50 +390,285 @@
     const WORLD_H = 2400;
     const PLAYER_RADIUS = 18;
     const GUARD_LINK_DIST = 64;
-    const COURTYARD = { x: WORLD_W / 2, y: WORLD_H / 2, r: 240 };
-    const JAIL_ZONE = { x: 120, y: 120, w: 320, h: 240 };
+    const COURTYARD = { x: 1600, y: 1120, r: 225 };
+    const JAIL_ZONE = { x: 260, y: 240, w: 340, h: 250 };
 
+    // =========================================================================
+    // 2B. IMPOSTER MODE — POLISHED AMONG US–STYLE SPACESHIP MAP
+    // =========================================================================
+    const SHIP_COURTYARD = { x: 1600, y: 600, r: 200 };
+    const SHIP_JAIL_ZONE = { x: 300, y: 300, w: 300, h: 210 };
+
+    const SHIP_ROOMS = [
+      { id: 'brig',       label: 'BRIG',       x: 240,  y: 240,  w: 660, h: 540, floor: 'security',   cx: 690,  cy: 580, doors: { E: [440, 640], S: [470, 670] } },
+      { id: 'cafeteria',  label: 'CAFETERIA',  x: 1160, y: 240,  w: 880, h: 720, floor: 'cafeteria',  cx: 1600, cy: 760, doors: { W: [440, 640], E: [440, 640], S: [1500, 1700] } },
+      { id: 'medbay',     label: 'MEDBAY',     x: 2300, y: 240,  w: 640, h: 540, floor: 'medbay',     cx: 2620, cy: 560, doors: { W: [440, 640], S: [2520, 2720] } },
+      { id: 'reactor',    label: 'REACTOR',    x: 240,  y: 940,  w: 660, h: 520, floor: 'reactor',    cx: 610,  cy: 1200, doors: { N: [470, 670], S: [470, 670], E: [1140, 1340] } },
+      { id: 'admin',      label: 'ADMIN',      x: 1160, y: 1100, w: 880, h: 460, floor: 'admin',      cx: 1600, cy: 1260, doors: { N: [1500, 1700], S: [1500, 1700], W: [1140, 1340], E: [1140, 1340] } },
+      { id: 'navigation', label: 'NAVIGATION', x: 2300, y: 940,  w: 640, h: 520, floor: 'navigation', cx: 2560, cy: 1200, doors: { N: [2520, 2720], S: [2520, 2720], W: [1140, 1340] } },
+      { id: 'electrical', label: 'ELECTRICAL', x: 240,  y: 1620, w: 660, h: 500, floor: 'electrical', cx: 680,  cy: 1890, doors: { N: [470, 670], E: [1770, 1970] } },
+      { id: 'storage',    label: 'STORAGE',    x: 1160, y: 1720, w: 880, h: 400, floor: 'storage',    cx: 1600, cy: 1850, doors: { N: [1500, 1700], W: [1770, 1970], E: [1770, 1970] } },
+      { id: 'o2',         label: 'O2 / COMMS', x: 2300, y: 1620, w: 640, h: 500, floor: 'o2',         cx: 2540, cy: 1850, doors: { N: [2520, 2720], W: [1770, 1970] } },
+    ];
+
+    const SHIP_HALLS = [
+      // Horizontal corridors
+      { x: 900,  y: 440,  w: 260, h: 200, dir: 'H', a: 'brig',       b: 'cafeteria' },
+      { x: 2040, y: 440,  w: 260, h: 200, dir: 'H', a: 'cafeteria',  b: 'medbay' },
+      { x: 900,  y: 1140, w: 260, h: 200, dir: 'H', a: 'reactor',    b: 'admin' },
+      { x: 2040, y: 1140, w: 260, h: 200, dir: 'H', a: 'admin',      b: 'navigation' },
+      { x: 900,  y: 1770, w: 260, h: 200, dir: 'H', a: 'electrical', b: 'storage' },
+      { x: 2040, y: 1770, w: 260, h: 200, dir: 'H', a: 'storage',    b: 'o2' },
+      // Vertical corridors
+      { x: 470,  y: 780,  w: 200, h: 160, dir: 'V', a: 'brig',       b: 'reactor' },
+      { x: 470,  y: 1460, w: 200, h: 160, dir: 'V', a: 'reactor',    b: 'electrical' },
+      { x: 1500, y: 960,  w: 200, h: 140, dir: 'V', a: 'cafeteria',  b: 'admin' },
+      { x: 1500, y: 1560, w: 200, h: 160, dir: 'V', a: 'admin',      b: 'storage' },
+      { x: 2520, y: 780,  w: 200, h: 160, dir: 'V', a: 'medbay',     b: 'navigation' },
+      { x: 2520, y: 1460, w: 200, h: 160, dir: 'V', a: 'navigation', b: 'o2' },
+    ];
+
+    const SHIP_VENTS = [
+      { x: 790,  y: 700 },
+      { x: 2390, y: 700 },
+      { x: 320,  y: 1380 },
+      { x: 320,  y: 1700 },
+      { x: 1960, y: 1490 },
+      { x: 2420, y: 1020 },
+    ];
+
+    // Pre-generate deterministic starfield for outer space backdrop
+    const SHIP_STARS = Array.from({ length: 240 }, (_, i) => ({
+      x: (i * 499 + 73) % WORLD_W,
+      y: (i * 353 + 131) % WORLD_H,
+      r: 0.9 + (i % 3) * 0.85,
+      tw: (i * 1.37) % (Math.PI * 2),
+      col: i % 11 === 0 ? '#bae6fd' : (i % 17 === 0 ? '#fde68a' : '#f8fafc'),
+    }));
+
+    function buildShipObstacles() {
+      const T = 44;
+      const obs = [];
+      const addWall = (x, y, w, h, type = 'shipwall', blocksSight = true) => {
+        if (w <= 0 || h <= 0) return;
+        obs.push({ x, y, w, h, type, blocksSight });
+      };
+
+      for (const r of SHIP_ROOMS) {
+        const d = r.doors || {};
+        // North
+        if (d.N) {
+          addWall(r.x - T, r.y - T, d.N[0] - (r.x - T), T);
+          addWall(d.N[1], r.y - T, (r.x + r.w + T) - d.N[1], T);
+        } else addWall(r.x - T, r.y - T, r.w + T * 2, T);
+        // South
+        if (d.S) {
+          addWall(r.x - T, r.y + r.h, d.S[0] - (r.x - T), T);
+          addWall(d.S[1], r.y + r.h, (r.x + r.w + T) - d.S[1], T);
+        } else addWall(r.x - T, r.y + r.h, r.w + T * 2, T);
+        // West
+        if (d.W) {
+          addWall(r.x - T, r.y - T, T, d.W[0] - (r.y - T));
+          addWall(r.x - T, d.W[1], T, (r.y + r.h + T) - d.W[1]);
+        } else addWall(r.x - T, r.y - T, T, r.h + T * 2);
+        // East (Navigation gets an open-sightline glass viewport!)
+        if (r.id === 'navigation') {
+          addWall(r.x + r.w, r.y - T, T, 96);
+          addWall(r.x + r.w, r.y + 52, T, r.h - 104, 'viewport', false);
+          addWall(r.x + r.w, r.y + r.h - 52, T, 96);
+        } else if (d.E) {
+          addWall(r.x + r.w, r.y - T, T, d.E[0] - (r.y - T));
+          addWall(r.x + r.w, d.E[1], T, (r.y + r.h + T) - d.E[1]);
+        } else addWall(r.x + r.w, r.y - T, T, r.h + T * 2);
+      }
+
+      for (const h of SHIP_HALLS) {
+        if (h.dir === 'H') {
+          addWall(h.x, h.y - T, h.w, T);
+          addWall(h.x, h.y + h.h, h.w, T);
+        } else {
+          addWall(h.x - T, h.y, T, h.h);
+          addWall(h.x + h.w, h.y, T, h.h);
+        }
+      }
+
+      // Room interior props & tactical cover (blocksSight = true casts flashlight shadows!)
+      // Brig security console (non-blocking sight)
+      addWall(700, 290, 150, 64, 'console_desk', false);
+
+      // Cafeteria central Emergency Table & 4 corner tables (low furniture: see right over them)
+      addWall(1515, 515, 170, 170, 'caf_table', false);
+      addWall(1250, 310, 120, 78,  'side_table', false);
+      addWall(1830, 310, 120, 78,  'side_table', false);
+      addWall(1250, 780, 120, 78,  'side_table', false);
+      addWall(1830, 780, 120, 78,  'side_table', false);
+
+      // MedBay beds (low)
+      addWall(2400, 300, 84, 124, 'medbed', false);
+      addWall(2756, 300, 84, 124, 'medbed', false);
+
+      // Reactor core & manifold columns (tall: cast crisp dramatic shadows!)
+      addWall(300, 1120, 138, 160, 'reactor_core', true);
+      addWall(688, 996,  124, 60,  'manifold', true);
+      addWall(688, 1352, 124, 58,  'manifold', true);
+
+      // Electrical generators (tall ambush blockers just like Among Us!)
+      addWall(420, 1820, 150, 110, 'generator', true);
+      addWall(720, 1670, 130, 66,  'battery_bank', true);
+
+      // Admin desks (low)
+      addWall(1260, 1386, 200, 86, 'holotable', false);
+      addWall(1740, 1386, 200, 86, 'console_desk', false);
+
+      // Storage cargo crates & fuel rack (tall tactical loop!)
+      addWall(1290, 1960, 130, 90, 'ship_crate', true);
+      addWall(1540, 1960, 120, 86, 'fuel_rack', true);
+      addWall(1760, 1960, 130, 90, 'ship_crate', true);
+
+      // Navigation cockpit helm (low)
+      addWall(2770, 1120, 96, 160, 'helm_console', false);
+
+      // O2 / Comms bio-tree pods (tall glowing glass) & comms desk
+      addWall(2740, 1690, 120, 120, 'o2_tree', true);
+      addWall(2740, 1930, 120, 120, 'o2_tree', true);
+      addWall(2390, 2010, 140, 64,  'console_desk', false);
+
+      return obs;
+    }
+
+    const SHIP_OBSTACLES = buildShipObstacles();
+
+    // Build room adjacency graph for smart AI pathing across the ship
+    const SHIP_GRAPH = {};
+    for (const r of SHIP_ROOMS) SHIP_GRAPH[r.id] = [];
+    for (const h of SHIP_HALLS) {
+      const mx = h.x + h.w / 2;
+      const my = h.y + h.h / 2;
+      SHIP_GRAPH[h.a].push({ to: h.b, x: mx, y: my });
+      SHIP_GRAPH[h.b].push({ to: h.a, x: mx, y: my });
+    }
+
+    function getShipRoomId(x, y) {
+      for (const r of SHIP_ROOMS) {
+        if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r.id;
+      }
+      for (const h of SHIP_HALLS) {
+        if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h.a;
+      }
+      let best = SHIP_ROOMS[0], bestD = Infinity;
+      for (const r of SHIP_ROOMS) {
+        const d = Math.hypot(x - r.cx, y - r.cy);
+        if (d < bestD) { bestD = d; best = r; }
+      }
+      return best.id;
+    }
+
+    function getShipNavWaypoint(sx, sy, gx, gy) {
+      const startId = getShipRoomId(sx, sy);
+      const goalId = getShipRoomId(gx, gy);
+      if (startId === goalId) return { x: gx, y: gy };
+      const queue = [[startId]];
+      const visited = new Set([startId]);
+      while (queue.length) {
+        const path = queue.shift();
+        const curr = path[path.length - 1];
+        for (const edge of (SHIP_GRAPH[curr] || [])) {
+          if (edge.to === goalId) {
+            const firstHop = path.length > 1 ? path[1] : goalId;
+            const hopEdge = SHIP_GRAPH[startId].find(e => e.to === firstHop);
+            return hopEdge ? { x: hopEdge.x, y: hopEdge.y } : { x: gx, y: gy };
+          }
+          if (!visited.has(edge.to)) {
+            visited.add(edge.to);
+            queue.push([...path, edge.to]);
+          }
+        }
+      }
+      return { x: gx, y: gy };
+    }
+
+    // Distinct Among Us–style zones (rendered with custom floors & details)
+    const ZONES = {
+      greenhouse: { x: 2120, y: 200, w: 740, h: 520, label: 'GREENHOUSE' },
+      dropship:   { x: 220,  y: 940, w: 540, h: 480, label: 'DROPSHIP' },
+      lab:        { x: 2320, y: 980, w: 620, h: 520, label: 'LABORATORY' },
+      beachY: 1740,
+    };
+
+    // Crisp 2.5D obstacles forming real rooms, cliffs, and winding jungle corridors
     const OBSTACLES = [
-      // Tree-lined hallway near Jail (leaving wide side openings)
-      { x: 520, y: 140, w: 48, h: 240, type: 'hedge' },
-      { x: 290, y: 500, w: 270, h: 48, type: 'hedge' },
-      // Central Courtyard corner trees
-      { x: COURTYARD.x - 320, y: COURTYARD.y - 280, w: 74, h: 74, type: 'tree' },
-      { x: COURTYARD.x + 246, y: COURTYARD.y - 280, w: 74, h: 74, type: 'tree' },
-      { x: COURTYARD.x - 320, y: COURTYARD.y + 206, w: 74, h: 74, type: 'tree' },
-      { x: COURTYARD.x + 246, y: COURTYARD.y + 206, w: 74, h: 74, type: 'tree' },
-      // Horizontal tree hallway walls (north & south of main east-west path)
-      { x: 760, y: COURTYARD.y - 220, w: 420, h: 56, type: 'hedge' },
-      { x: 760, y: COURTYARD.y + 164, w: 420, h: 56, type: 'hedge' },
-      { x: 2020, y: COURTYARD.y - 220, w: 420, h: 56, type: 'hedge' },
-      { x: 2020, y: COURTYARD.y + 164, w: 420, h: 56, type: 'hedge' },
-      // Vertical tree hallway walls (west & east of main north-south path)
-      { x: COURTYARD.x - 220, y: 360, w: 56, h: 400, type: 'hedge' },
-      { x: COURTYARD.x + 164, y: 360, w: 56, h: 400, type: 'hedge' },
-      { x: COURTYARD.x - 220, y: 1640, w: 56, h: 400, type: 'hedge' },
-      { x: COURTYARD.x + 164, y: 1640, w: 56, h: 400, type: 'hedge' },
-      // Upper-right grove
-      { x: 2250, y: 260, w: 360, h: 52, type: 'hedge' },
-      { x: 2570, y: 312, w: 52, h: 240, type: 'hedge' },
-      { x: 2140, y: 660, w: 240, h: 48, type: 'hedge' },
-      { x: 2820, y: 420, w: 76, h: 76, type: 'tree' },
-      // Lower-left grove
-      { x: 280, y: 1620, w: 52, h: 340, type: 'hedge' },
-      { x: 332, y: 1920, w: 320, h: 52, type: 'hedge' },
-      { x: 740, y: 1580, w: 200, h: 48, type: 'hedge' },
-      { x: 540, y: 1280, w: 76, h: 76, type: 'tree' },
-      // Lower-right grove
-      { x: 2300, y: 1680, w: 360, h: 52, type: 'hedge' },
-      { x: 2300, y: 1732, w: 52, h: 260, type: 'hedge' },
-      { x: 2740, y: 1460, w: 76, h: 76, type: 'tree' },
-      { x: 2640, y: 2020, w: 220, h: 48, type: 'hedge' },
-      // Scattered park trees & stone pillars
-      { x: 980, y: 360, w: 76, h: 76, type: 'tree' },
-      { x: 1840, y: 2040, w: 76, h: 76, type: 'tree' },
-      { x: 1080, y: 880, w: 74, h: 74, type: 'tree' },
-      { x: 1960, y: 1460, w: 74, h: 74, type: 'tree' },
-      { x: 640, y: 740, w: 72, h: 72, type: 'pillar' },
-      { x: 2480, y: 1120, w: 72, h: 72, type: 'pillar' },
+      // --- Outer Jungle Cliff / Canopy Borders (creates island framing) ---
+      { x: 0,    y: 0,    w: 3200, h: 96,  type: 'cliff' },
+      { x: 0,    y: 96,   w: 96,   h: 1680, type: 'cliff' },
+      { x: 3104, y: 96,   w: 96,   h: 1680, type: 'cliff' },
+
+      // --- NW Jail Compound Walls (openings on east & south) ---
+      { x: 640, y: 190, w: 80,  h: 220, type: 'wall' },
+      { x: 220, y: 540, w: 260, h: 80,  type: 'wall' },
+      { x: 640, y: 540, w: 280, h: 80,  type: 'wall' },
+      { x: 960, y: 200, w: 80,  h: 240, type: 'cliff' },
+
+      // --- North Jungle Pass (connects Jail <-> Campfire <-> Greenhouse) ---
+      { x: 1180, y: 240, w: 320, h: 84,  type: 'cliff' },
+      { x: 1180, y: 480, w: 84,  h: 260, type: 'hedge' },
+      { x: 1680, y: 240, w: 280, h: 84,  type: 'cliff' },
+      { x: 1740, y: 480, w: 220, h: 84,  type: 'hedge' },
+      { x: 1420, y: 600, w: 120, h: 120, type: 'mushroom' },
+
+      // --- NE Greenhouse Walls & Planter Beds ---
+      { x: 2100, y: 180, w: 780, h: 52,  type: 'glasswall' },
+      { x: 2100, y: 232, w: 52,  h: 200, type: 'glasswall' },
+      { x: 2828, y: 232, w: 52,  h: 280, type: 'glasswall' },
+      { x: 2100, y: 690, w: 280, h: 52,  type: 'glasswall' },
+      { x: 2560, y: 690, w: 320, h: 52,  type: 'glasswall' },
+      { x: 2280, y: 340, w: 140, h: 68,  type: 'planter' },
+      { x: 2540, y: 340, w: 140, h: 68,  type: 'planter' },
+      { x: 2280, y: 510, w: 140, h: 68,  type: 'planter' },
+      { x: 2540, y: 510, w: 140, h: 68,  type: 'planter' },
+
+      // --- West Dropship Hull & Supply Crates ---
+      { x: 200, y: 920,  w: 220, h: 72,  type: 'metal' },
+      { x: 560, y: 920,  w: 220, h: 72,  type: 'metal' },
+      { x: 200, y: 1380, w: 240, h: 72,  type: 'metal' },
+      { x: 600, y: 1380, w: 180, h: 72,  type: 'metal' },
+      { x: 300, y: 1120, w: 92,  h: 92,  type: 'crate' },
+      { x: 520, y: 1160, w: 80,  h: 80,  type: 'crate' },
+
+      // --- West-Center Jungle Choke (between Dropship & Campfire) ---
+      { x: 940,  y: 780,  w: 320, h: 80,  type: 'hedge' },
+      { x: 940,  y: 1300, w: 340, h: 80,  type: 'hedge' },
+      { x: 1100, y: 1020, w: 96,  h: 96,  type: 'mushroom' },
+
+      // --- Campfire Clearing Rim (4 iconic corner landmarks) ---
+      { x: COURTYARD.x - 290, y: COURTYARD.y - 250, w: 92, h: 92, type: 'mushroom' },
+      { x: COURTYARD.x + 198, y: COURTYARD.y - 250, w: 92, h: 92, type: 'mushroom' },
+      { x: COURTYARD.x - 290, y: COURTYARD.y + 158, w: 92, h: 92, type: 'boulder' },
+      { x: COURTYARD.x + 198, y: COURTYARD.y + 158, w: 92, h: 92, type: 'boulder' },
+
+      // --- East Laboratory Walls & Glowing Tanks ---
+      { x: 2300, y: 960,  w: 240, h: 56,  type: 'labwall' },
+      { x: 2700, y: 960,  w: 260, h: 56,  type: 'labwall' },
+      { x: 2904, y: 1016, w: 56,  h: 460, type: 'labwall' },
+      { x: 2300, y: 1460, w: 660, h: 56,  type: 'labwall' },
+      { x: 2460, y: 1140, w: 96,  h: 96,  type: 'tank' },
+      { x: 2680, y: 1220, w: 120, h: 68,  type: 'console' },
+
+      // --- East-Center Jungle Choke (between Campfire & Lab) ---
+      { x: 1960, y: 800,  w: 260, h: 80,  type: 'hedge' },
+      { x: 1960, y: 1320, w: 260, h: 80,  type: 'hedge' },
+      { x: 2040, y: 1060, w: 90,  h: 90,  type: 'mushroom' },
+
+      // --- Jungle Ridge Dividing Jungle from Beach (with 3 wide openings) ---
+      { x: 96,   y: 1620, w: 560, h: 88,  type: 'cliff' },
+      { x: 900,  y: 1620, w: 520, h: 88,  type: 'cliff' },
+      { x: 1780, y: 1620, w: 540, h: 88,  type: 'cliff' },
+      { x: 2560, y: 1620, w: 544, h: 88,  type: 'cliff' },
+
+      // --- Beach & Splash Zone Props (clean sightlines along the coast) ---
+      { x: 420,  y: 1860, w: 86,  h: 86,  type: 'boulder' },
+      { x: 980,  y: 1960, w: 84,  h: 84,  type: 'mushroom' },
+      { x: 2120, y: 1900, w: 88,  h: 88,  type: 'boulder' },
+      { x: 2660, y: 1860, w: 86,  h: 86,  type: 'mushroom' },
     ];
 
     const ROLE_META = {
@@ -412,36 +686,63 @@
     ];
 
     const config = {
+      gameMode: 'classic', // 'classic' | 'imposter'
+      visionRadius: 480,
       playerRole: 'random',
       playerName: 'YOU',
       counts: { king: 1, bodyguard: 2, chaser: 1, democrat: 1, civilian: 7 },
       reattachCooldown: 0.2,
       guardBreakCooldown: 2.6,
+      guardDuration: 4.5,
       guardAggression: 100,
       kingSpeed: 192,
       guardSpeed: 228,
       teamBSpeed: 226,
     };
 
-    const BLOCKED_WORDS = [
-      'fuck','shit','bitch','asshole','dick','pussy','cunt','slut','whore',
-      'nigger','nigga','faggot','fag','retard','kike','chink','spic','tranny',
-      'nazi','hitler','rape','rapist','kill yourself','kys','porn','sex','cum',
-      'cock','boob','penis','vagina','damn','bastard','crap','piss','tit'
-    ];
+    // Active map pointers switched dynamically between Classic Island and Imposter Ship
+    let activeObstacles = OBSTACLES;
+    let activeJail = JAIL_ZONE;
+    let activeCourtyard = COURTYARD;
 
-    function sanitizeUsername(raw) {
-      const cleaned = (raw || '').replace(/[^a-zA-Z0-9 _-]/g, '').trim().slice(0, 14);
-      if (!cleaned) return { ok: true, name: 'YOU' };
-      // Normalize simple leetspeak & collapse spaces for profanity check
-      const normalized = cleaned.toLowerCase()
-        .replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e')
-        .replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't')
-        .replace(/[@$]/g, (m) => (m === '@' ? 'a' : 's'))
-        .replace(/[\s_-]+/g, '');
-      const hasBlocked = BLOCKED_WORDS.some(w => normalized.includes(w.replace(/\s+/g, '')));
-      if (hasBlocked) return { ok: false, name: 'YOU' };
-      return { ok: true, name: cleaned };
+    function applyMapMode(mode) {
+      config.gameMode = mode === 'imposter' ? 'imposter' : 'classic';
+      if (config.gameMode === 'imposter') {
+        activeObstacles = SHIP_OBSTACLES;
+        activeJail = SHIP_JAIL_ZONE;
+        activeCourtyard = SHIP_COURTYARD;
+      } else {
+        activeObstacles = OBSTACLES;
+        activeJail = JAIL_ZONE;
+        activeCourtyard = COURTYARD;
+      }
+      const cBtn = document.getElementById('modeClassicBtn');
+      const iBtn = document.getElementById('modeImposterBtn');
+      const vRow = document.getElementById('visionSettingRow');
+      if (cBtn && iBtn) {
+        const isImp = config.gameMode === 'imposter';
+        cBtn.className = `rounded-2xl p-3 text-left border-2 transition flex items-center gap-3 ${!isImp ? 'bg-sky-500/15 border-sky-400 text-white' : 'bg-slate-900/70 border-slate-700/70 text-slate-300 hover:bg-slate-800/80'}`;
+        iBtn.className = `rounded-2xl p-3 text-left border-2 transition flex items-center gap-3 ${isImp ? 'bg-rose-500/15 border-rose-400 text-white' : 'bg-slate-900/70 border-slate-700/70 text-slate-300 hover:bg-slate-800/80'}`;
+      }
+      if (vRow) vRow.classList.toggle('hidden', config.gameMode !== 'imposter');
+      updateWaitingRoomHUD();
+    }
+
+    function isPointClearOfObstacles(x, y, pad = PLAYER_RADIUS + 8) {
+      if (x < 40 || x > WORLD_W - 40 || y < 40 || y > WORLD_H - 40) return false;
+      for (const o of activeObstacles) {
+        if (x + pad > o.x && x - pad < o.x + o.w && y + pad > o.y && y - pad < o.y + o.h) return false;
+      }
+      return true;
+    }
+
+    function findSafeSpawn(cx, cy, spread = 90) {
+      for (let i = 0; i < 24; i++) {
+        const sx = cx + rand(-spread, spread);
+        const sy = cy + rand(-spread, spread);
+        if (isPointClearOfObstacles(sx, sy)) return { x: sx, y: sy };
+      }
+      return { x: cx, y: cy };
     }
 
     // =========================================================================
@@ -449,6 +750,10 @@
     // =========================================================================
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
+    const lightCanvas = document.createElement('canvas');
+    const lightCtx = lightCanvas.getContext('2d');
+    const beamCanvas = document.createElement('canvas');
+    const beamCtx = beamCanvas.getContext('2d');
     const hud = document.getElementById('hud');
     const actionBar = document.getElementById('actionBar');
     const lobbyOverlay = document.getElementById('lobbyOverlay');
@@ -477,6 +782,7 @@
     let keys = {};
     let touchDir = { id: null, x: 0, y: 0, active: false, startX: 0, startY: 0, currX: 0, currY: 0 };
     let announceTimer = 0;
+    let showShipMap = false;
 
     // Password-protected local Testing Mode (2 players in 1 Canvas instance)
     const TEST_MODE = {
@@ -501,6 +807,32 @@
       syncTimer: 0,
       lastClientInput: 0,
     };
+
+    // Username sanitizer & profanity filter (shared by Solo and PeerJS host/client)
+    const BLOCKED_WORDS = [
+      'fuck', 'shit', 'bitch', 'asshole', 'cunt', 'dick', 'pussy',
+      'nigger', 'nigga', 'faggot', 'retard', 'whore', 'slut', 'bastard',
+      'nazi', 'hitler', 'rape', 'porn', 'penis', 'vagina'
+    ];
+
+    function sanitizeUsername(raw) {
+      const cleaned = String(raw || '').replace(/[^a-zA-Z0-9 _-]/g, '').trim().slice(0, 14);
+      if (!cleaned) return { ok: true, name: 'YOU' };
+      const normalized = cleaned
+        .toLowerCase()
+        .replace(/0/g, 'o')
+        .replace(/1/g, 'i')
+        .replace(/3/g, 'e')
+        .replace(/4/g, 'a')
+        .replace(/5/g, 's')
+        .replace(/7/g, 't')
+        .replace(/@/g, 'a')
+        .replace(/\$/g, 's')
+        .replace(/[^a-z]/g, '');
+      const hasBlocked = BLOCKED_WORDS.some(w => normalized.includes(w));
+      if (hasBlocked) return { ok: false, name: cleaned };
+      return { ok: true, name: cleaned };
+    }
 
     function genRoomCode() {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -560,7 +892,11 @@
             updateLobbyRoster();
             updateWaitingRoomHUD();
           } else if (data.type === 'input') {
-            MP.remoteInputs.set(conn.peer, { x: data.x || 0, y: data.y || 0 });
+            MP.remoteInputs.set(conn.peer, {
+              x: data.x || 0,
+              y: data.y || 0,
+              facing: typeof data.facing === 'number' ? data.facing : undefined,
+            });
           } else if (data.type === 'action') {
             const ent = entities.find(e => e.peerId === conn.peer);
             if (!ent || ent.jailed || !gameActive) return;
@@ -625,10 +961,13 @@
             MP.lastClientInput = 0;
             elapsed = 0;
             if (data.config) Object.assign(config, data.config);
+            applyMapMode(config.gameMode || 'classic');
             lobbyOverlay.classList.add('hidden');
             gameOverOverlay.classList.add('hidden');
+            document.getElementById('waitingRoomHUD').classList.add('hidden');
             hud.classList.remove('hidden');
             actionBar.classList.remove('hidden');
+            inWaitingRoom = false;
             gameActive = true;
             if (data.announcement) showAnnouncement(data.announcement, 6);
           } else if (data.type === 'state') {
@@ -639,6 +978,7 @@
                 return {
                   ...s,
                   isPlayer: s.id === MP.myEntityId,
+                  facing: (s.id === MP.myEntityId && typeof prev.facing === 'number') ? prev.facing : s.facing,
                   x: prev.x,
                   y: prev.y,
                   targetX: s.x,
@@ -731,12 +1071,23 @@
       canvas.style.width = vw + 'px';
       canvas.style.height = vh + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      lightCanvas.width = Math.max(1, vw);
+      lightCanvas.height = Math.max(1, vh);
+      beamCanvas.width = Math.max(1, vw);
+      beamCanvas.height = Math.max(1, vh);
     }
     window.addEventListener('resize', resizeCanvas);
 
     // =========================================================================
     // 4. INPUT
     // =========================================================================
+    let mouseAim = { x: 0, y: 0, active: false };
+    window.addEventListener('mousemove', (e) => {
+      mouseAim.x = e.clientX;
+      mouseAim.y = e.clientY;
+      mouseAim.active = true;
+    });
+
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
       keys[k] = true;
@@ -759,6 +1110,8 @@
           return;
         }
         if (p.role === 'democrat' || p.role === 'chaser') performFree(p);
+      } else if (k === 'm' && config.gameMode === 'imposter') {
+        showShipMap = !showShipMap;
       }
     });
     window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
@@ -767,6 +1120,7 @@
       const canMove = gameActive || (inWaitingRoom && lobbyOverlay.classList.contains('hidden'));
       if (!canMove || !e.changedTouches.length || touchDir.active) return;
       e.preventDefault();
+      mouseAim.active = false;
       const t = e.changedTouches[0];
       touchDir.id = t.identifier;
       touchDir.active = true;
@@ -854,7 +1208,7 @@
       e.x = clamp(e.x, 26 + PLAYER_RADIUS, WORLD_W - 26 - PLAYER_RADIUS);
       e.y = clamp(e.y, 26 + PLAYER_RADIUS, WORLD_H - 26 - PLAYER_RADIUS);
 
-      for (const o of OBSTACLES) {
+      for (const o of activeObstacles) {
         const cx = clamp(e.x, o.x, o.x + o.w);
         const cy = clamp(e.y, o.y, o.y + o.h);
         const dx = e.x - cx;
@@ -893,7 +1247,7 @@
     function steerAroundObstacles(e, dirX, dirY) {
       let ax = dirX, ay = dirY;
       const probe = 52;
-      for (const o of OBSTACLES) {
+      for (const o of activeObstacles) {
         const cx = clamp(e.x, o.x, o.x + o.w);
         const cy = clamp(e.y, o.y, o.y + o.h);
         const dx = e.x - cx;
@@ -914,6 +1268,52 @@
     // =========================================================================
     // 7. CORE GAMEPLAY HELPERS
     // =========================================================================
+    const AI_MEMORY_DURATION = 5.5;    // seconds bots investigate a last-seen King spot
+
+    function angleDiff(a, b) {
+      let d = a - b;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      return d;
+    }
+
+    function getEntityAimAngle(e) {
+      if (!e) return 0;
+      return typeof e.facing === 'number' ? e.facing : 0;
+    }
+
+    function canEntitySee(viewer, target, extraDist = 0) {
+      if (!viewer || !target) return false;
+      if (viewer.id === target.id) return true;
+      if (config.gameMode !== 'imposter') return true;
+      const maxD = config.visionRadius + extraDist;
+      if (dist(viewer, target) > maxD) return false;
+      return hasLineOfSight(viewer, target);
+    }
+
+    function pickPatrolGoal(e) {
+      if (config.gameMode === 'imposter') {
+        const room = SHIP_ROOMS[Math.floor(Math.random() * SHIP_ROOMS.length)];
+        e.patrolX = room.cx + rand(-80, 80);
+        e.patrolY = room.cy + rand(-60, 60);
+        e.patrolTimer = rand(4.5, 7.5);
+      } else {
+        e.patrolX = clamp(activeCourtyard.x + rand(-900, 900), 180, WORLD_W - 180);
+        e.patrolY = clamp(activeCourtyard.y + rand(-650, 650), 180, WORLD_H - 180);
+        e.patrolTimer = rand(3.5, 6.0);
+      }
+    }
+
+    function navToward(e, gx, gy) {
+      if (config.gameMode === 'imposter') {
+        const wp = getShipNavWaypoint(e.x, e.y, gx, gy);
+        gx = wp.x; gy = wp.y;
+      }
+      const dx = gx - e.x, dy = gy - e.y;
+      const m = Math.hypot(dx, dy) || 1;
+      return { x: dx / m, y: dy / m, d: m };
+    }
+
     function getPlayer() { return entities.find(e => e.isPlayer) || null; }
 
     function isKingGuarded(king) {
@@ -936,6 +1336,8 @@
         if (e.team !== 'B' || e.jailed) continue;
         // Unguarded King cannot jail the Chaser
         if (actor.role === 'king' && !guarded && e.role === 'chaser') continue;
+        // In Imposter Mode, only jail targets visible within vision radius
+        if (config.gameMode === 'imposter' && !canEntitySee(actor, e)) continue;
         const d = dist(actor, e);
         if (d < bestD) { bestD = d; best = e; }
       }
@@ -946,8 +1348,8 @@
       if (!actor || actor.jailed) return [];
       if (actor.role !== 'democrat' && actor.role !== 'chaser') return [];
       // Check distance to the Jail compound itself so rescuers don't have to reach far inside
-      const nearJailX = clamp(actor.x, JAIL_ZONE.x, JAIL_ZONE.x + JAIL_ZONE.w);
-      const nearJailY = clamp(actor.y, JAIL_ZONE.y, JAIL_ZONE.y + JAIL_ZONE.h);
+      const nearJailX = clamp(actor.x, activeJail.x, activeJail.x + activeJail.w);
+      const nearJailY = clamp(actor.y, activeJail.y, activeJail.y + activeJail.h);
       const distToJail = Math.hypot(actor.x - nearJailX, actor.y - nearJailY);
       const atJail = distToJail < 72;
 
@@ -963,8 +1365,8 @@
       const target = explicitTarget || getJailTarget(actor);
       if (!target) return false;
       target.jailed = true;
-      target.x = JAIL_ZONE.x + rand(48, JAIL_ZONE.w - 48);
-      target.y = JAIL_ZONE.y + rand(48, JAIL_ZONE.h - 48);
+      target.x = activeJail.x + rand(48, activeJail.w - 48);
+      target.y = activeJail.y + rand(48, activeJail.h - 48);
       target.vx = 0; target.vy = 0;
       AudioSys.jail();
       spawnParticles(target.x, target.y, '#f59e0b', 16, 160);
@@ -981,8 +1383,8 @@
         : targets;
       for (const t of toFree) {
         t.jailed = false;
-        t.x = JAIL_ZONE.x + JAIL_ZONE.w + rand(28, 60);
-        t.y = JAIL_ZONE.y + rand(40, JAIL_ZONE.h - 40);
+        t.x = activeJail.x + activeJail.w + rand(28, 60);
+        t.y = activeJail.y + rand(40, activeJail.h - 40);
         spawnParticles(t.x, t.y, '#10b981', 14, 140);
         spawnFloatingText(t.x, t.y - 26, 'FREED!', '#34d399');
       }
@@ -995,7 +1397,13 @@
 
       // Chaser real-tag check runs FIRST (ignores fakeTagCd)
       if (actor.role === 'chaser') {
-        const unguardedKing = entities.find(k => k.role === 'king' && !k.jailed && !isKingGuarded(k) && dist(actor, k) < 68);
+        const unguardedKing = entities.find(k =>
+          k.role === 'king' &&
+          !k.jailed &&
+          !isKingGuarded(k) &&
+          dist(actor, k) < 68 &&
+          (config.gameMode !== 'imposter' || canEntitySee(actor, k))
+        );
         if (unguardedKing) {
           actor.fakeTagAnim = 0.45;
           AudioSys.tagKing();
@@ -1062,23 +1470,51 @@
     // =========================================================================
     function computeAI(e, dt) {
       let tx = 0, ty = 0;
+      e.aimOverride = null;
 
       // Active detour when stuck
       if (e.detourTimer > 0) {
         return steerAroundObstacles(e, e.detourX, e.detourY);
       }
 
-      const kings = entities.filter(k => k.role === 'king' && !k.jailed);
-      const nearestKing = kings.sort((a, b) => dist(e, a) - dist(e, b))[0];
-      const freeTeamB = entities.filter(b => b.team === 'B' && !b.jailed);
-      const democrats = freeTeamB.filter(b => b.role === 'democrat');
-      const teamA = entities.filter(a => a.team === 'A' && !a.jailed);
+      const imposter = config.gameMode === 'imposter';
+
+      // Strict sight-filtered perception (in Classic mode canEntitySee always returns true)
+      const visibleKings = entities.filter(k => k.role === 'king' && !k.jailed && canEntitySee(e, k));
+      const nearestKing = visibleKings.sort((a, b) => dist(e, a) - dist(e, b))[0] || null;
+      const visibleTeamB = entities.filter(b => b.team === 'B' && !b.jailed && canEntitySee(e, b));
+      const visibleDemocrats = visibleTeamB.filter(b => b.role === 'democrat');
+      const visibleTeamA = entities.filter(a => a.team === 'A' && !a.jailed && canEntitySee(e, a));
+      const visibleGuards = entities.filter(g => g.role === 'bodyguard' && !g.jailed && canEntitySee(e, g))
+        .sort((a, b) => a.id - b.id);
+
+      // Brief memory of the last place this AI actually saw a King
+      if (nearestKing) {
+        e.lastSeenKingX = nearestKing.x;
+        e.lastSeenKingY = nearestKing.y;
+        e.lastSeenKingTime = elapsed;
+      }
+      const hasRecentKingMemory = imposter &&
+        e.lastSeenKingX !== null &&
+        (elapsed - e.lastSeenKingTime < AI_MEMORY_DURATION);
+
+      // Jailed counts & Democrat status are visible to everyone on the top HUD
       const jailedAny = entities.filter(b => b.jailed);
       const jailedDems = jailedAny.filter(b => b.role === 'democrat');
 
+      // Helper for room-to-room patrol when nothing is visible in Imposter Mode
+      const patrolStep = (scale = 0.85) => {
+        e.patrolTimer = (e.patrolTimer || 0) - dt;
+        const dGoal = e.patrolX !== undefined ? Math.hypot(e.patrolX - e.x, e.patrolY - e.y) : 0;
+        if (e.patrolTimer <= 0 || dGoal < 56) pickPatrolGoal(e);
+        const dir = navToward(e, e.patrolX, e.patrolY);
+        tx = dir.x * scale;
+        ty = dir.y * scale;
+      };
+
       if (e.role === 'bodyguard') {
         const aggFactor = config.guardAggression / 100;
-        // Immediately jail anyone in reach
+        // Immediately jail anyone visible in reach
         const jt = getJailTarget(e);
         if (jt) performJail(e, jt);
 
@@ -1088,24 +1524,20 @@
 
         const chaseDemDist = 420 * aggFactor;
         const interceptDist = 260 * aggFactor;
-        const targetDem = democrats.sort((a, b) => dist(e, a) - dist(e, b))[0];
-        const nearThreat = freeTeamB.sort((a, b) => dist(e, a) - dist(e, b))[0];
+        const targetDem = visibleDemocrats.sort((a, b) => dist(e, a) - dist(e, b))[0];
+        const nearThreat = visibleTeamB.sort((a, b) => dist(e, a) - dist(e, b))[0];
 
-        // Assign each bodyguard a unique escort slot around the King so they don't fuse
-        const guards = entities.filter(g => g.role === 'bodyguard' && !g.jailed);
-        const gIdx = Math.max(0, guards.indexOf(e));
-        const gCount = Math.max(1, guards.length);
+        // Assign slot index strictly among visible bodyguards so they spread out without x-ray
+        const gIdx = Math.max(0, visibleGuards.indexOf(e));
+        const gCount = Math.max(1, visibleGuards.length);
         const slotAngle = (gIdx / gCount) * Math.PI * 2 + elapsed * 0.25;
 
-        // Only the closest non-resting guard is allowed to peel off and chase,
-        // and only if the target is within a reasonable leash from the King.
         const maxLeashFromKing = 260 + 220 * aggFactor;
         const canLeaveKing = gCount === 1
           ? !e.aiResting
-          : (!e.aiResting && guards.findIndex(g => !g.aiResting) === gIdx);
+          : (!e.aiResting && visibleGuards.findIndex(g => !g.aiResting) === gIdx);
         const distDemToKing = (targetDem && nearestKing) ? dist(targetDem, nearestKing) : Infinity;
         const distThreatToKing = (nearThreat && nearestKing) ? dist(nearThreat, nearestKing) : Infinity;
-        const distToKing = nearestKing ? dist(e, nearestKing) : 0;
 
         if (canLeaveKing && targetDem && dist(e, targetDem) < chaseDemDist && distDemToKing < maxLeashFromKing && aggFactor > 0.1) {
           const dx = targetDem.x - e.x, dy = targetDem.y - e.y;
@@ -1116,25 +1548,24 @@
           const m = Math.hypot(dx, dy) || 1;
           tx = dx / m; ty = dy / m;
         } else if (nearestKing) {
-          if (e.aiResting) {
-            const restDist = 138;
-            const slotX = nearestKing.x + Math.cos(slotAngle) * restDist;
-            const slotY = nearestKing.y + Math.sin(slotAngle) * restDist;
-            const dx = slotX - e.x, dy = slotY - e.y;
-            const m = Math.hypot(dx, dy) || 1;
-            if (m > 14) { tx = dx / m; ty = dy / m; }
-          } else {
-            const escortDist = 44;
-            const slotX = nearestKing.x + Math.cos(slotAngle) * escortDist;
-            const slotY = nearestKing.y + Math.sin(slotAngle) * escortDist;
-            const dx = slotX - e.x, dy = slotY - e.y;
-            const m = Math.hypot(dx, dy) || 1;
-            if (m > 10) { tx = dx / m; ty = dy / m; }
-          }
+          const orbitDist = e.aiResting ? 138 : 44;
+          const minGap = e.aiResting ? 14 : 10;
+          const slotX = nearestKing.x + Math.cos(slotAngle) * orbitDist;
+          const slotY = nearestKing.y + Math.sin(slotAngle) * orbitDist;
+          const dx = slotX - e.x, dy = slotY - e.y;
+          const m = Math.hypot(dx, dy) || 1;
+          if (m > minGap) { tx = dx / m; ty = dy / m; }
+          if (imposter && !e.aiResting) e.aimOverride = Math.atan2(nearestKing.y - e.y, nearestKing.x - e.x);
+        } else if (hasRecentKingMemory) {
+          const dir = navToward(e, e.lastSeenKingX, e.lastSeenKingY);
+          if (dir.d > 48) { tx = dir.x; ty = dir.y; }
+          else { e.lastSeenKingX = null; patrolStep(0.9); }
+        } else if (imposter) {
+          patrolStep(0.9);
         }
 
-        // Separation force between bodyguards so they never stack into one
-        for (const other of guards) {
+        // Separation force between visible bodyguards so they never stack into one
+        for (const other of visibleGuards) {
           if (other.id === e.id) continue;
           const dx = e.x - other.x, dy = e.y - other.y;
           const d = Math.hypot(dx, dy);
@@ -1148,8 +1579,8 @@
         const jt = getJailTarget(e);
         if (jt) performJail(e, jt);
 
-        const targetDem = democrats.sort((a, b) => dist(e, a) - dist(e, b))[0];
-        const nearB = freeTeamB.sort((a, b) => dist(e, a) - dist(e, b))[0];
+        const targetDem = visibleDemocrats.sort((a, b) => dist(e, a) - dist(e, b))[0];
+        const nearB = visibleTeamB.sort((a, b) => dist(e, a) - dist(e, b))[0];
         const guarded = isKingGuarded(e);
 
         if (targetDem && dist(e, targetDem) < 300 && guarded) {
@@ -1164,6 +1595,8 @@
           const dx = nearB.x - e.x, dy = nearB.y - e.y;
           const m = Math.hypot(dx, dy) || 1;
           tx = dx / m; ty = dy / m;
+        } else if (imposter) {
+          patrolStep(0.65);
         } else {
           // Gentle patrol around courtyard
           e.wanderTimer -= dt;
@@ -1176,23 +1609,30 @@
         }
       } else if (e.role === 'democrat') {
         if (getFreeableTargets(e).length > 0) performFree(e);
-        const nearA = teamA.sort((a, b) => dist(e, a) - dist(e, b))[0];
+        const nearA = visibleTeamA.sort((a, b) => dist(e, a) - dist(e, b))[0];
         if (nearA && dist(e, nearA) < 340) {
           const dx = e.x - nearA.x, dy = e.y - nearA.y;
           const m = Math.hypot(dx, dy) || 1;
           tx = dx / m; ty = dy / m;
         } else if (jailedAny.length > 0) {
-          // Route cleanly around the |_ hedge near the Jail
-          let goalX = JAIL_ZONE.x + JAIL_ZONE.w + 20;
-          let goalY = JAIL_ZONE.y + JAIL_ZONE.h / 2;
-          if (e.x > 520 && e.y > 140 && e.y < 520) {
-            goalX = 480; goalY = 440;
-          } else if (e.y > 500 && e.x > 260 && e.x < 590) {
-            goalX = 240; goalY = 440;
+          let goalX = activeJail.x + activeJail.w + 26;
+          let goalY = activeJail.y + activeJail.h / 2;
+          if (imposter) {
+            const wp = getShipNavWaypoint(e.x, e.y, goalX, goalY);
+            goalX = wp.x; goalY = wp.y;
+          } else {
+            // Classic map: route cleanly around the |_ hedge near the Jail
+            if (e.x > 520 && e.y > 140 && e.y < 520) {
+              goalX = 480; goalY = 440;
+            } else if (e.y > 500 && e.x > 260 && e.x < 590) {
+              goalX = 240; goalY = 440;
+            }
           }
           const dx = goalX - e.x, dy = goalY - e.y;
           const m = Math.hypot(dx, dy) || 1;
           tx = dx / m; ty = dy / m;
+        } else if (imposter) {
+          patrolStep(0.85);
         } else {
           e.wanderTimer -= dt;
           if (e.wanderTimer <= 0) {
@@ -1202,42 +1642,60 @@
           }
           tx = e.wanderX; ty = e.wanderY;
         }
+
+        // Keep Democrat separated from visible Chaser so they don't travel in a pack
+        for (const other of visibleTeamB) {
+          if (other.role !== 'chaser' || other.id === e.id) continue;
+          const dx = e.x - other.x, dy = e.y - other.y;
+          const d = Math.hypot(dx, dy);
+          if (d < 260 && d > 0.01) {
+            const push = (260 - d) / 260;
+            tx += (dx / d) * push * 1.1;
+            ty += (dy / d) * push * 1.1;
+          }
+        }
       } else if (e.role === 'chaser') {
         if (getFreeableTargets(e).length > 0) performFree(e);
         if (nearestKing && !isKingGuarded(nearestKing) && dist(e, nearestKing) < 62) {
           performFakeTag(e);
         }
         const kingGuarded = nearestKing ? isKingGuarded(nearestKing) : true;
-        const nearGuard = entities.filter(a => a.role === 'bodyguard' && !a.jailed)
+        const nearGuard = visibleGuards
           .sort((a, b) => dist(e, a) - dist(e, b))[0];
-        const nearDanger = teamA.filter(a => a.role !== 'king' || kingGuarded)
+        const nearDanger = visibleTeamA.filter(a => a.role !== 'king' || kingGuarded)
           .sort((a, b) => dist(e, a) - dist(e, b))[0];
 
         if (nearestKing && !kingGuarded && (!nearGuard || dist(e, nearGuard) > 78 || dist(e, nearestKing) < 120)) {
-          // Sprint straight at the unguarded King
+          // Sprint straight at the visible unguarded King
           const dx = nearestKing.x - e.x, dy = nearestKing.y - e.y;
           const m = Math.hypot(dx, dy) || 1;
           tx = dx / m; ty = dy / m;
+          e.aimOverride = Math.atan2(dy, dx);
         } else if (nearDanger && dist(e, nearDanger) < 250) {
-          // Evade Bodyguard / guarded King while curving slightly around obstacles
+          // Evade visible Bodyguard / guarded King
           const dx = e.x - nearDanger.x, dy = e.y - nearDanger.y;
           const m = Math.hypot(dx, dy) || 1;
           tx = dx / m; ty = dy / m;
           if (Math.random() < 0.004 && e.fakeTagCd <= 0) performFakeTag(e);
         } else if (jailedDems.length > 0) {
           // Rescue the jailed Democrat
-          let goalX = JAIL_ZONE.x + JAIL_ZONE.w + 20;
-          let goalY = JAIL_ZONE.y + JAIL_ZONE.h / 2;
-          if (e.x > 520 && e.y > 140 && e.y < 520) {
-            goalX = 480; goalY = 440;
-          } else if (e.y > 500 && e.x > 260 && e.x < 590) {
-            goalX = 240; goalY = 440;
+          let goalX = activeJail.x + activeJail.w + 26;
+          let goalY = activeJail.y + activeJail.h / 2;
+          if (imposter) {
+            const wp = getShipNavWaypoint(e.x, e.y, goalX, goalY);
+            goalX = wp.x; goalY = wp.y;
+          } else {
+            if (e.x > 520 && e.y > 140 && e.y < 520) {
+              goalX = 480; goalY = 440;
+            } else if (e.y > 500 && e.x > 260 && e.x < 590) {
+              goalX = 240; goalY = 440;
+            }
           }
           const dx = goalX - e.x, dy = goalY - e.y;
           const m = Math.hypot(dx, dy) || 1;
           tx = dx / m; ty = dy / m;
         } else if (nearestKing) {
-          // Actively orbit/stalk the King at a safe stalking distance waiting for a Guard Break
+          // Actively orbit/stalk the visible King waiting for a Guard Break
           const d = dist(e, nearestKing);
           const dx = nearestKing.x - e.x, dy = nearestKing.y - e.y;
           const m = Math.hypot(dx, dy) || 1;
@@ -1246,11 +1704,19 @@
           } else if (d < 260) {
             tx = -dx / m; ty = -dy / m;
           } else {
-            // Strafe around the King
             const dir = (e.id % 2 === 0 ? 1 : -1);
             tx = (-dy / m) * dir;
             ty = (dx / m) * dir;
           }
+          if (imposter) e.aimOverride = Math.atan2(dy, dx);
+        } else if (hasRecentKingMemory) {
+          // Search the last spot where the Chaser actually saw the King
+          const dir = navToward(e, e.lastSeenKingX, e.lastSeenKingY);
+          if (dir.d > 48) { tx = dir.x; ty = dir.y; }
+          else { e.lastSeenKingX = null; patrolStep(0.95); }
+        } else if (imposter) {
+          // Hunt through ship rooms with flashlight instead of x-ray tracking
+          patrolStep(0.95);
         } else {
           e.wanderTimer -= dt;
           if (e.wanderTimer <= 0) {
@@ -1260,13 +1726,30 @@
           }
           tx = e.wanderX; ty = e.wanderY;
         }
+
+        // Keep Chaser flanking separately from a free Democrat
+        if (jailedDems.length === 0) {
+          for (const other of visibleDemocrats) {
+            if (other.id === e.id) continue;
+            const dx = e.x - other.x, dy = e.y - other.y;
+            const d = Math.hypot(dx, dy);
+            if (d < 320 && d > 0.01) {
+              const push = (320 - d) / 320;
+              tx += (dx / d) * push * 1.35;
+              ty += (dy / d) * push * 1.35;
+            }
+          }
+        }
       } else {
-        // Civilian
-        const nearA = teamA.sort((a, b) => dist(e, a) - dist(e, b))[0];
+        // Civilian: only flees Team A players it can actually see
+        const nearA = visibleTeamA.sort((a, b) => dist(e, a) - dist(e, b))[0];
         if (nearA && dist(e, nearA) < 220) {
           const dx = e.x - nearA.x, dy = e.y - nearA.y;
           const m = Math.hypot(dx, dy) || 1;
           tx = dx / m; ty = dy / m;
+        } else if (imposter) {
+          patrolStep(0.75);
+          if (Math.random() < 0.002 && e.fakeTagCd <= 0) performFakeTag(e);
         } else {
           e.wanderTimer -= dt;
           if (e.wanderTimer <= 0) {
@@ -1286,6 +1769,7 @@
     // 9. GAME INITIALIZATION & UPDATE LOOP
     // =========================================================================
     function startGame() {
+      applyMapMode(config.gameMode);
       entities = [];
       particles = [];
       floatingTexts = [];
@@ -1300,15 +1784,17 @@
       const chosenRole = config.playerRole === 'random'
         ? rolePool[Math.floor(Math.random() * rolePool.length)]
         : config.playerRole;
-      const targetRole = config.counts[chosenRole] > 0 ? chosenRole : rolePool[0];
+      const targetRole = rolePool.includes(chosenRole) ? chosenRole : rolePool[0];
       let playerAssigned = false;
 
-      // Shuffle bot names each round so the Chaser & Democrat aren't always the same name
+      // Shuffle a copy of NAMES so the Chaser, Democrat, and bots get random names each round
       const shuffledNames = [...NAMES];
       for (let i = shuffledNames.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [shuffledNames[i], shuffledNames[j]] = [shuffledNames[j], shuffledNames[i]];
       }
+
+      const shipTeamBRooms = SHIP_ROOMS.filter(r => r.id !== 'cafeteria' && r.id !== 'brig');
 
       for (let i = 0; i < rolePool.length; i++) {
         const role = rolePool[i];
@@ -1317,14 +1803,23 @@
         if (isPlayer) playerAssigned = true;
 
         let x, y;
-        if (meta.team === 'A') {
-          x = COURTYARD.x + rand(-110, 110);
-          y = COURTYARD.y + rand(-110, 110);
+        if (config.gameMode === 'imposter') {
+          if (meta.team === 'A') {
+            const pos = findSafeSpawn(activeCourtyard.x, activeCourtyard.y + 150, 110);
+            x = pos.x; y = pos.y;
+          } else {
+            const room = shipTeamBRooms[Math.floor(Math.random() * shipTeamBRooms.length)];
+            const pos = findSafeSpawn(room.cx, room.cy, 110);
+            x = pos.x; y = pos.y;
+          }
+        } else if (meta.team === 'A') {
+          x = activeCourtyard.x + rand(-110, 110);
+          y = activeCourtyard.y + rand(-110, 110);
         } else {
           const a = Math.random() * Math.PI * 2;
           const r = rand(460, 820);
-          x = clamp(COURTYARD.x + Math.cos(a) * r, 160, WORLD_W - 160);
-          y = clamp(COURTYARD.y + Math.sin(a) * r, 160, WORLD_H - 160);
+          x = clamp(activeCourtyard.x + Math.cos(a) * r, 160, WORLD_W - 160);
+          y = clamp(activeCourtyard.y + Math.sin(a) * r, 160, WORLD_H - 160);
         }
 
         entities.push({
@@ -1350,6 +1845,12 @@
           stuckTimer: 0,
           detourTimer: 0,
           detourX: 0, detourY: 0,
+          patrolX: x, patrolY: y,
+          patrolTimer: 0,
+          lastSeenKingX: null,
+          lastSeenKingY: null,
+          lastSeenKingTime: -999,
+          aimOverride: null,
         });
       }
 
@@ -1377,6 +1878,8 @@
               type: 'start',
               yourId: slot.id,
               config: {
+                gameMode: config.gameMode,
+                visionRadius: config.visionRadius,
                 reattachCooldown: config.reattachCooldown,
                 guardBreakCooldown: config.guardBreakCooldown,
               },
@@ -1396,12 +1899,19 @@
         }
       }
 
+      const startMe = getPlayer();
+      if (startMe) {
+        camera.x = startMe.x;
+        camera.y = startMe.y;
+      }
+
       lobbyOverlay.classList.add('hidden');
       gameOverOverlay.classList.add('hidden');
       document.getElementById('waitingRoomHUD').classList.add('hidden');
       hud.classList.remove('hidden');
       actionBar.classList.remove('hidden');
       inWaitingRoom = false;
+      showShipMap = false;
       gameActive = true;
       updateHUD();
     }
@@ -1423,9 +1933,28 @@
         if (touchDir.active) { dirX = touchDir.x; dirY = touchDir.y; }
         const m = Math.hypot(dirX, dirY);
         if (m > 1) { dirX /= m; dirY /= m; }
+        const me = getPlayer();
+        if (me) {
+          if (mouseAim.active) {
+            const wmX = mouseAim.x - vw / 2 + camera.x;
+            const wmY = mouseAim.y - vh / 2 + camera.y;
+            if (Math.hypot(wmX - me.x, wmY - me.y) > 4) {
+              me.facing = Math.atan2(wmY - me.y, wmX - me.x);
+            }
+          } else if (m > 0.05) {
+            me.facing = Math.atan2(dirY, dirX);
+          }
+        }
         if (MP.hostConn?.open && (elapsed - MP.lastClientInput > 0.04 || elapsed < MP.lastClientInput)) {
           MP.lastClientInput = elapsed;
-          try { MP.hostConn.send({ type: 'input', x: dirX, y: dirY }); } catch (_) {}
+          try {
+            MP.hostConn.send({
+              type: 'input',
+              x: dirX,
+              y: dirY,
+              facing: me ? me.facing : undefined,
+            });
+          } catch (_) {}
         }
 
         const smooth = clamp(dt * 14, 0, 1);
@@ -1442,7 +1971,6 @@
             }
           }
         }
-        const me = getPlayer();
         if (me) {
           camera.x = lerp(camera.x, me.x, clamp(dt * 9, 0, 1));
           camera.y = lerp(camera.y, me.y, clamp(dt * 9, 0, 1));
@@ -1511,7 +2039,23 @@
 
         e.x += e.vx * dt;
         e.y += e.vy * dt;
-        if (Math.hypot(e.vx, e.vy) > 12) e.facing = Math.atan2(e.vy, e.vx);
+
+        // Flashlight / facing angle: mouse aim for active desktop player, synced angle for remote players, aimOverride or movement dir for AI
+        const mouseOwnsThis = e.isPlayer && mouseAim.active && !(TEST_MODE.unlocked && TEST_MODE.enabled && TEST_MODE.activeView === 2);
+        const mouseOwnsP2 = TEST_MODE.unlocked && TEST_MODE.enabled && TEST_MODE.activeView === 2 && e.peerId === TEST_MODE.p2PeerId && mouseAim.active;
+        if (mouseOwnsThis || mouseOwnsP2) {
+          const wmX = mouseAim.x - vw / 2 + camera.x;
+          const wmY = mouseAim.y - vh / 2 + camera.y;
+          if (Math.hypot(wmX - e.x, wmY - e.y) > 4) {
+            e.facing = Math.atan2(wmY - e.y, wmX - e.x);
+          }
+        } else if (e.peerId && MP.remoteInputs.has(e.peerId) && typeof MP.remoteInputs.get(e.peerId).facing === 'number') {
+          e.facing = MP.remoteInputs.get(e.peerId).facing;
+        } else if (typeof e.aimOverride === 'number' && !e.isPlayer) {
+          e.facing = e.aimOverride;
+        } else if (Math.hypot(e.vx, e.vy) > 12) {
+          e.facing = Math.atan2(e.vy, e.vx);
+        }
         resolveObstacles(e);
 
         // Stuck detector for AI bots
@@ -1540,7 +2084,8 @@
         if (g.guardBreakCd <= 0 && g.reattachCd <= 0 && nearKing) {
           g.isGuarding = true;
           g.guardTargetId = nearKing.id;
-          g.stamina = Math.max(0, g.stamina - 22 * dt);
+          const drainRate = 100 / Math.max(0.5, config.guardDuration);
+          g.stamina = Math.max(0, g.stamina - drainRate * dt);
           if (g.stamina <= 0) {
             g.isGuarding = false;
             g.guardTargetId = null;
@@ -1615,6 +2160,12 @@
       const demAlive = entities.some(e => e.role === 'democrat' && !e.jailed);
       document.getElementById('hudVipStatus').textContent = (chaserAlive && demAlive) ? '🎯 Both Free' : (chaserAlive ? '🗡️ Chaser Free' : '🗝️ Dem Free');
 
+      const isImposter = config.gameMode === 'imposter';
+      const hudCounters = document.getElementById('hudCounters');
+      const mapBtn = document.getElementById('mapBtn');
+      if (hudCounters) hudCounters.classList.toggle('hidden', isImposter);
+      if (mapBtn) mapBtn.classList.toggle('hidden', !isImposter);
+
       if (p.jailed) {
         document.getElementById('hudStatusText').textContent = 'IN JAIL — Wait for rescue!';
       } else if (p.role === 'king') {
@@ -1636,7 +2187,13 @@
       fakeTagBtn.classList.toggle('hidden', p.team !== 'B');
       if (p.team === 'B') {
         fakeTagBtnLabel.textContent = p.role === 'chaser' ? 'TAG / FAKE' : 'FAKE TAG';
-        const canRealTag = p.role === 'chaser' && entities.some(k => k.role === 'king' && !k.jailed && !isKingGuarded(k) && dist(p, k) < 62);
+        const canRealTag = p.role === 'chaser' && entities.some(k =>
+          k.role === 'king' &&
+          !k.jailed &&
+          !isKingGuarded(k) &&
+          dist(p, k) < 68 &&
+          (config.gameMode !== 'imposter' || canEntitySee(p, k))
+        );
         fakeTagBtn.disabled = p.jailed || (!canRealTag && p.fakeTagCd > 0);
       }
 
@@ -1653,76 +2210,82 @@
       }
     }
 
-    // =========================================================================
-    // 10. RENDERING
-    // =========================================================================
+    // Upright crab-walk character renderer (disguises Chaser as Civilian for Team A)
     function drawEntity(e, viewer) {
-      const meta = ROLE_META[e.role];
-      const revealChaser = viewer && viewer.team === 'B' && e.role === 'chaser';
-      const fill = (e.role === 'chaser' && !revealChaser) ? ROLE_META.civilian.color : meta.color;
-      const showIcon = (e.role === 'chaser' && !revealChaser) ? ROLE_META.civilian.icon : meta.icon;
+      const hideChaser = viewer && viewer.team === 'A' && e.role === 'chaser';
+      const displayRole = hideChaser ? 'civilian' : e.role;
+      const meta = ROLE_META[displayRole] || ROLE_META.civilian;
+      const moving = Math.hypot(e.vx || 0, e.vy || 0) > 10 && !e.jailed;
+      const stride = moving ? Math.sin(elapsed * 13 + e.id * 1.7) : 0;
+      const bob = moving ? Math.abs(Math.cos(elapsed * 13 + e.id * 1.7)) * 1.8 : 0;
 
-      let ring = null;
-      if (e.isPlayer) ring = '#f8fafc';
-      else if (e.role === 'democrat') ring = '#10b981';
-      else if (revealChaser) ring = '#f43f5e';
-      if (e.fakeTagAnim > 0) ring = '#fb7185';
+      ctx.save();
+      if (e.jailed) ctx.globalAlpha = 0.72;
 
-      const speed = Math.hypot(e.vx, e.vy);
-      const isMoving = !e.jailed && speed > 15;
-      const stride = isMoving ? Math.sin(elapsed * 13 + e.id * 1.7) : 0;
-      const bob = isMoving ? Math.abs(Math.cos(elapsed * 13 + e.id * 1.7)) * 1.8 : 0;
-      const bodyColor = e.jailed ? '#475569' : fill;
-      const outlineColor = e.jailed ? '#f59e0b' : '#0f172a';
-
-      // Ground shadow
+      // Ground contact shadow
       ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
       ctx.beginPath();
       ctx.ellipse(e.x, e.y + 15, 18, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Identity / status ring
-      if (ring) {
-        ctx.strokeStyle = ring;
-        ctx.lineWidth = e.isPlayer ? 3.5 : 2.5;
+      // Guarded King aura / local player ring
+      if (e.role === 'king' && !e.jailed && isKingGuarded(e)) {
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.lineWidth = 3.5;
         ctx.beginPath();
-        ctx.arc(e.x, e.y, 24 + (e.fakeTagAnim > 0 ? 8 : 0), 0, Math.PI * 2);
+        ctx.arc(e.x, e.y, 26 + Math.sin(elapsed * 6) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (e.isPlayer) {
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, 23, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Bodyguard re-attach cooldown arc
-      if (e.role === 'bodyguard' && e.reattachCd > 0 && config.reattachCooldown > 0) {
-        const frac = clamp(e.reattachCd / config.reattachCooldown, 0, 1);
-        ctx.strokeStyle = '#38bdf8';
+      // Dashed warning ring when a Bodyguard is in Guard Break
+      if (e.role === 'bodyguard' && e.guardBreakCd > 0 && !e.jailed) {
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.8)';
         ctx.lineWidth = 3;
+        ctx.setLineDash([5, 4]);
         ctx.beginPath();
-        ctx.arc(e.x, e.y, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.arc(e.x, e.y, 24, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Fake tag / real tag pulse wave
+      if (e.fakeTagAnim > 0) {
+        const p = e.fakeTagAnim / 0.35;
+        ctx.strokeStyle = `rgba(251, 113, 133, ${clamp(p, 0, 1)})`;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, 22 + (1 - p) * 22, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Humanoid top-down character
-      // Humanoid top-down character (always faces forward for a crab-walk look)
+      // Upright sprite body (always faces forward for crab-walk feel)
       ctx.save();
       ctx.translate(e.x, e.y - bob);
 
-      // Boots / walking feet
+      // Legs
       ctx.fillStyle = '#1e293b';
       ctx.beginPath();
       ctx.ellipse(-6, 5 + stride * 4, 4.5, 6, 0, 0, Math.PI * 2);
       ctx.ellipse(6, 5 - stride * 4, 4.5, 6, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Shoulders / torso
-      ctx.fillStyle = bodyColor;
-      ctx.strokeStyle = outlineColor;
+      // Torso
+      ctx.fillStyle = meta.color;
+      ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.roundRect(-14, -7, 28, 15, 7);
       ctx.fill();
       ctx.stroke();
 
-      // Swinging arms
-      ctx.fillStyle = bodyColor;
+      // Arms
+      ctx.fillStyle = meta.color;
       ctx.beginPath();
       ctx.ellipse(-15, -stride * 4.5, 4.2, 6.5, 0.15, 0, Math.PI * 2);
       ctx.ellipse(15, stride * 4.5, 4.2, 6.5, -0.15, 0, Math.PI * 2);
@@ -1730,467 +2293,746 @@
       ctx.stroke();
 
       // Head
-      ctx.fillStyle = e.jailed ? '#94a3b8' : '#fde68a';
+      ctx.fillStyle = '#fde68a';
       ctx.beginPath();
       ctx.arc(0, -1, 9.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Hair / cap highlight
-      ctx.fillStyle = e.jailed ? '#334155' : (e.role === 'king' ? '#fbbf24' : '#1e293b');
-      ctx.beginPath();
-      ctx.arc(0, 1.5, 9, 0.15 * Math.PI, 0.85 * Math.PI, true);
-      ctx.fill();
+      // Overhead role badge (hidden for Chaser against Team A)
+      if (displayRole !== 'civilian') {
+        ctx.font = '14px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(meta.icon, 0, -21);
+      }
 
       ctx.restore();
 
-      // Role icon badge above head
-      ctx.font = '14px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(showIcon, e.x, e.y - 26);
-
-      // Nameplate pill
+      // Nameplate
       ctx.font = '700 11px Inter, sans-serif';
-      const nw = ctx.measureText(e.name).width + 12;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
-      ctx.beginPath();
-      ctx.roundRect(e.x - nw / 2, e.y + 19, nw, 17, 6);
-      ctx.fill();
-      ctx.fillStyle = e.isPlayer ? '#38bdf8' : '#f8fafc';
-      ctx.fillText(e.name, e.x, e.y + 27.5);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.85)';
+      ctx.strokeText(e.name || '', e.x, e.y + 18);
+      ctx.fillStyle = e.isPlayer ? '#bae6fd' : '#f8fafc';
+      ctx.fillText(e.name || '', e.x, e.y + 18);
+
+      ctx.restore();
     }
 
-    function render() {
-      ctx.clearRect(0, 0, vw, vh);
+    function drawShipMapOverlay() {
+      const pad = 20;
+      const maxW = Math.min(vw - pad * 2, 760);
+      const maxH = Math.min(vh - pad * 2, 560);
+      const scale = Math.min(maxW / WORLD_W, maxH / WORLD_H);
+      const mapW = WORLD_W * scale;
+      const mapH = WORLD_H * scale;
+      const ox = (vw - mapW) / 2;
+      const oy = (vh - mapH) / 2;
+
       ctx.save();
-      ctx.translate(Math.round(vw / 2 - camera.x), Math.round(vh / 2 - camera.y));
+      // Dim backdrop
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+      ctx.fillRect(0, 0, vw, vh);
 
-      // World Background (deep forest border)
-      ctx.fillStyle = '#0f291e';
-      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
-
-      // Outdoor sunlit grass field
-      const groundGrad = ctx.createRadialGradient(COURTYARD.x, COURTYARD.y, 180, COURTYARD.x, COURTYARD.y, 1750);
-      groundGrad.addColorStop(0, '#4ade80');
-      groundGrad.addColorStop(0.28, '#22c55e');
-      groundGrad.addColorStop(0.7, '#16a34a');
-      groundGrad.addColorStop(1, '#14532d');
-      ctx.fillStyle = groundGrad;
-      ctx.fillRect(20, 20, WORLD_W - 40, WORLD_H - 40);
-
-      // Subtle grass lawn stripes & sunlit patches
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
-      for (let x = 20; x < WORLD_W - 20; x += 120) {
-        ctx.fillRect(x, 20, 60, WORLD_H - 40);
-      }
-      ctx.fillStyle = 'rgba(20, 83, 45, 0.18)';
-      for (let i = 0; i < 28; i++) {
-        const px = 120 + ((i * 397) % (WORLD_W - 240));
-        const py = 120 + ((i * 283) % (WORLD_H - 240));
-        ctx.beginPath();
-        ctx.ellipse(px, py, 44 + (i % 4) * 16, 22 + (i % 3) * 10, (i % 5) * 0.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Dirt & Stone Garden Pathways (Cross Hallways)
-      ctx.fillStyle = '#a1887f';
-      ctx.fillRect(0, COURTYARD.y - 84, WORLD_W, 168);
-      ctx.fillRect(COURTYARD.x - 84, 0, 168, WORLD_H);
-      ctx.fillStyle = '#d7ccc8';
-      ctx.fillRect(0, COURTYARD.y - 70, WORLD_W, 140);
-      ctx.fillRect(COURTYARD.x - 70, 0, 140, WORLD_H);
-
-      // Flagstone path seams
-      ctx.strokeStyle = 'rgba(93, 64, 55, 0.22)';
-      ctx.lineWidth = 2;
-      for (let x = 0; x <= WORLD_W; x += 90) {
-        ctx.beginPath();
-        ctx.moveTo(x, COURTYARD.y - 70);
-        ctx.lineTo(x, COURTYARD.y + 70);
-        ctx.stroke();
-      }
-      for (let y = 0; y <= WORLD_H; y += 90) {
-        ctx.beginPath();
-        ctx.moveTo(COURTYARD.x - 70, y);
-        ctx.lineTo(COURTYARD.x + 70, y);
-        ctx.stroke();
-      }
-
-      // Central Garden Plaza
-      const plazaGrad = ctx.createRadialGradient(COURTYARD.x, COURTYARD.y, 20, COURTYARD.x, COURTYARD.y, COURTYARD.r);
-      plazaGrad.addColorStop(0, '#f5f5f4');
-      plazaGrad.addColorStop(0.82, '#d6d3d1');
-      plazaGrad.addColorStop(1, '#a8a29e');
+      // Panel frame
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(COURTYARD.x, COURTYARD.y, COURTYARD.r, 0, Math.PI * 2);
-      ctx.fillStyle = plazaGrad;
+      ctx.roundRect(ox - 16, oy - 44, mapW + 32, mapH + 62, 18);
       ctx.fill();
-      ctx.lineWidth = 8;
-      ctx.strokeStyle = '#78716c';
       ctx.stroke();
 
-      ctx.beginPath();
-      ctx.arc(COURTYARD.x, COURTYARD.y, 148, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(22, 163, 74, 0.45)';
-      ctx.lineWidth = 5;
-      ctx.setLineDash([18, 14]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.fillStyle = 'rgba(41, 37, 36, 0.16)';
-      ctx.font = '800 40px Inter, sans-serif';
-      ctx.textAlign = 'center';
+      // Title
+      ctx.font = '800 14px Inter, sans-serif';
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText('PARK', COURTYARD.x, COURTYARD.y);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillText('SHIP LAYOUT (NO PLAYERS)', ox, oy - 22);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '600 11px Inter, sans-serif';
+      ctx.fillText('Press M or Map to close', ox + mapW, oy - 22);
 
-      // Jail Compound
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      // Corridors
+      ctx.fillStyle = '#334155';
+      for (const h of SHIP_HALLS) {
+        ctx.fillRect(ox + h.x * scale, oy + h.y * scale, h.w * scale, h.h * scale);
+      }
+
+      // Rooms
+      for (const r of SHIP_ROOMS) {
+        ctx.fillStyle = '#1e293b';
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.roundRect(ox + r.x * scale, oy + r.y * scale, r.w * scale, r.h * scale, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = `800 ${Math.max(9, Math.round(28 * scale * 2.2))}px Inter, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillText(r.label, ox + r.cx * scale, oy + (r.cy + (r.id === 'brig' ? 40 : 0)) * scale);
+      }
+
+      // Brig / Jail cell highlight (no players shown)
+      const j = SHIP_JAIL_ZONE;
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
       ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(JAIL_ZONE.x, JAIL_ZONE.y, JAIL_ZONE.w, JAIL_ZONE.h, 18);
+      ctx.roundRect(ox + j.x * scale, oy + j.y * scale, j.w * scale, j.h * scale, 4);
       ctx.fill();
       ctx.stroke();
-
-      // Jail iron bars
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
-      ctx.lineWidth = 3;
-      for (let bx = JAIL_ZONE.x + 28; bx < JAIL_ZONE.x + JAIL_ZONE.w; bx += 28) {
-        ctx.beginPath();
-        ctx.moveTo(bx, JAIL_ZONE.y + 8);
-        ctx.lineTo(bx, JAIL_ZONE.y + JAIL_ZONE.h - 8);
-        ctx.stroke();
-      }
+      ctx.font = `900 ${Math.max(8, Math.round(18 * scale * 2.2))}px Inter, sans-serif`;
       ctx.fillStyle = '#fbbf24';
-      ctx.font = '800 22px Inter, sans-serif';
-      ctx.fillText('JAIL', JAIL_ZONE.x + JAIL_ZONE.w / 2, JAIL_ZONE.y + 28);
+      ctx.fillText('JAIL', ox + (j.x + j.w / 2) * scale, oy + (j.y + j.h / 2) * scale);
 
-      // Obstacles (hedges, trees, stone pillars)
-      for (const o of OBSTACLES) {
-        // Shadow
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.28)';
-        ctx.beginPath();
-        ctx.roundRect(o.x + 6, o.y + 8, o.w, o.h, o.type === 'tree' ? o.w / 2 : 16);
-        ctx.fill();
+      ctx.restore();
+    }
 
-        if (o.type === 'hedge') {
-          ctx.fillStyle = '#15803d';
-          ctx.strokeStyle = '#14532d';
-          ctx.lineWidth = 4;
-          ctx.beginPath();
-          ctx.roundRect(o.x, o.y, o.w, o.h, 16);
-          ctx.fill();
-          ctx.stroke();
+    function raySegmentIntersect(ox, oy, dx, dy, x1, y1, x2, y2) {
+      const rdx = dx, rdy = dy;
+      const sdx = x2 - x1, sdy = y2 - y1;
+      const denom = rdx * sdy - rdy * sdx;
+      if (Math.abs(denom) < 1e-6) return null;
+      const t = ((x1 - ox) * sdy - (y1 - oy) * sdx) / denom;
+      const u = ((x1 - ox) * rdy - (y1 - oy) * rdx) / denom;
+      if (t >= 0 && u >= 0 && u <= 1) return t;
+      return null;
+    }
 
-          ctx.fillStyle = '#22c55e';
-          const isHoriz = o.w > o.h;
-          const step = 36;
-          if (isHoriz) {
-            for (let lx = o.x + 22; lx < o.x + o.w - 14; lx += step) {
-              ctx.beginPath();
-              ctx.arc(lx, o.y + o.h / 2, Math.min(18, o.h * 0.34), 0, Math.PI * 2);
-              ctx.fill();
-            }
-          } else {
-            for (let ly = o.y + 22; ly < o.y + o.h - 14; ly += step) {
-              ctx.beginPath();
-              ctx.arc(o.x + o.w / 2, ly, Math.min(18, o.w * 0.34), 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-        } else if (o.type === 'tree') {
-          const cx = o.x + o.w / 2, cy = o.y + o.h / 2, r = o.w / 2;
-          ctx.fillStyle = '#15803d';
-          ctx.strokeStyle = '#14532d';
-          ctx.lineWidth = 4;
-          ctx.beginPath();
-          ctx.arc(cx, cy, r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+    function hasLineOfSight(a, b) {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const maxD = Math.hypot(dx, dy);
+      if (maxD < 1) return true;
+      const ndx = dx / maxD, ndy = dy / maxD;
+      for (const o of activeObstacles) {
+        if (o.blocksSight === false) continue;
+        const x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
+        const segs = [
+          [x1, y1, x2, y1], [x2, y1, x2, y2],
+          [x2, y2, x1, y2], [x1, y2, x1, y1],
+        ];
+        for (const [sx1, sy1, sx2, sy2] of segs) {
+          const t = raySegmentIntersect(a.x, a.y, ndx, ndy, sx1, sy1, sx2, sy2);
+          if (t !== null && t < maxD - 2) return false;
+        }
+      }
+      return true;
+    }
 
-          ctx.fillStyle = '#22c55e';
-          ctx.beginPath();
-          ctx.arc(cx - 5, cy - 6, r * 0.65, 0, Math.PI * 2);
-          ctx.fill();
+    function computeVisibility(ox, oy, maxR) {
+      const poly = [];
+      const hitWalls = new Set();
+      const segs = [];
+      const angles = [];
+      const baseRays = 72;
 
-          ctx.fillStyle = '#4ade80';
-          ctx.beginPath();
-          ctx.arc(cx - 9, cy - 10, r * 0.3, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillStyle = '#94a3b8';
-          ctx.strokeStyle = '#475569';
-          ctx.lineWidth = 4;
-          ctx.beginPath();
-          ctx.roundRect(o.x, o.y, o.w, o.h, 12);
-          ctx.fill();
-          ctx.stroke();
+      for (let i = 0; i < baseRays; i++) {
+        angles.push((i / baseRays) * Math.PI * 2 - Math.PI);
+      }
+
+      for (const o of activeObstacles) {
+        if (o.blocksSight === false) continue;
+        const cx = clamp(ox, o.x, o.x + o.w);
+        const cy = clamp(oy, o.y, o.y + o.h);
+        if (Math.hypot(ox - cx, oy - cy) > maxR + 60) continue;
+        const x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
+        segs.push({ x1: x1, y1: y1, x2: x2, y2: y1, o });
+        segs.push({ x1: x2, y1: y1, x2: x2, y2: y2, o });
+        segs.push({ x1: x2, y1: y2, x2: x1, y2: y2, o });
+        segs.push({ x1: x1, y1: y2, x2: x1, y2: y1, o });
+
+        // Cast rays straight at each corner (±epsilon) so shadow edges never pop or jump
+        const corners = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]];
+        for (const [kx, ky] of corners) {
+          const a = Math.atan2(ky - oy, kx - ox);
+          angles.push(a - 0.0005, a, a + 0.0005);
         }
       }
 
-      // Guard Link Beams
-      for (const g of entities) {
-        if (!g.isGuarding || !g.guardTargetId) continue;
-        const k = entities.find(e => e.id === g.guardTargetId);
-        if (!k) continue;
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(g.x, g.y);
-        ctx.lineTo(k.x, k.y);
-        ctx.stroke();
+      angles.sort((a, b) => a - b);
+
+      for (let i = 0; i < angles.length; i++) {
+        const ang = angles[i];
+        const dx = Math.cos(ang), dy = Math.sin(ang);
+        let bestT = maxR;
+        let hitObj = null;
+        for (const s of segs) {
+          const t = raySegmentIntersect(ox, oy, dx, dy, s.x1, s.y1, s.x2, s.y2);
+          if (t !== null && t < bestT) { bestT = t; hitObj = s.o; }
+        }
+        if (hitObj) hitWalls.add(hitObj);
+        poly.push({ x: ox + dx * bestT, y: oy + dy * bestT });
       }
+      return { poly, hitWalls: Array.from(hitWalls) };
+    }
 
-      // Entities sorted by Y for depth
-      const viewer = getPlayer();
-      const sorted = [...entities].sort((a, b) => a.y - b.y);
-      for (const e of sorted) drawEntity(e, viewer);
-
-      // Particles
-      for (const p of particles) {
-        ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-
-      // Floating Texts
-      ctx.font = '800 14px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      for (const t of floatingTexts) {
-        ctx.globalAlpha = clamp(t.life / t.maxLife, 0, 1);
-        ctx.fillStyle = '#0f172a';
-        ctx.fillText(t.text, t.x + 1, t.y + 1);
-        ctx.fillStyle = t.color;
-        ctx.fillText(t.text, t.x, t.y);
-      }
-      ctx.globalAlpha = 1;
-
+    function drawVirtualJoystick() {
+      if (!touchDir.active) return;
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(touchDir.startX, touchDir.startY, 48, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.8)';
+      ctx.beginPath(); ctx.arc(touchDir.currX, touchDir.currY, 22, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
+    }
 
-      // Virtual Touch Joystick (mobile)
-      if (touchDir.active) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(touchDir.startX, touchDir.startY, 48, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+    function drawShipFloor() {
+      ctx.fillStyle = '#03060f';
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+      for (const s of SHIP_STARS) {
+        ctx.globalAlpha = 0.35 + 0.5 * Math.abs(Math.sin(elapsed * 1.1 + s.tw));
+        ctx.fillStyle = s.col;
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
 
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.78)';
-        ctx.beginPath();
-        ctx.arc(touchDir.currX, touchDir.currY, 22, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+      for (const h of SHIP_HALLS) {
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(h.x, h.y, h.w, h.h);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(h.x, h.y, h.w, h.h);
+      }
+
+      for (const r of SHIP_ROOMS) {
+        ctx.fillStyle = r.id === 'medbay' ? '#1e3a4c' : r.id === 'cafeteria' ? '#2c3a4f' : '#243044';
+        ctx.fillRect(r.x, r.y, r.w, r.h);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+        ctx.lineWidth = 1.5;
+        for (let gx = r.x + 60; gx < r.x + r.w; gx += 60) {
+          ctx.beginPath(); ctx.moveTo(gx, r.y); ctx.lineTo(gx, r.y + r.h); ctx.stroke();
+        }
+        for (let gy = r.y + 60; gy < r.y + r.h; gy += 60) {
+          ctx.beginPath(); ctx.moveTo(r.x, gy); ctx.lineTo(r.x + r.w, gy); ctx.stroke();
+        }
+        ctx.font = '800 28px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.18)';
+        ctx.fillText(r.label, r.x + r.w / 2, r.y + r.h / 2);
+      }
+
+      // Jail zone inside Brig
+      const j = SHIP_JAIL_ZONE;
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.18)';
+      ctx.fillRect(j.x, j.y, j.w, j.h);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(j.x, j.y, j.w, j.h);
+      ctx.font = '900 20px Inter, sans-serif';
+      ctx.fillStyle = '#fbbf24';
+      ctx.textAlign = 'center';
+      ctx.fillText('JAIL', j.x + j.w / 2, j.y + j.h / 2);
+
+      // Vents
+      for (const v of SHIP_VENTS) {
+        ctx.fillStyle = '#475569';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(v.x - 18, v.y - 12, 36, 24, 4); ctx.fill(); ctx.stroke();
       }
     }
 
-    // =========================================================================
-    // 10B. WALKABLE WAITING ROOM (Among Us–style Lobby)
-    // =========================================================================
+    function drawShipObstacle(c, o) {
+      const topCol = o.type === 'viewport' ? '#38bdf8'
+        : o.type === 'reactor_core' ? '#0ea5e9'
+        : o.type === 'o2_tree' ? '#10b981'
+        : o.type === 'ship_crate' ? '#b45309'
+        : o.type === 'generator' ? '#475569'
+        : '#334155';
+      const faceCol = o.type === 'viewport' ? '#0284c7'
+        : o.type === 'reactor_core' ? '#0369a1'
+        : o.type === 'o2_tree' ? '#047857'
+        : o.type === 'ship_crate' ? '#78350f'
+        : '#1e293b';
+      c.fillStyle = faceCol;
+      c.fillRect(o.x, o.y, o.w, o.h);
+      c.fillStyle = topCol;
+      c.fillRect(o.x + 2, o.y + 2, Math.max(0, o.w - 4), Math.max(0, o.h - 10));
+      c.strokeStyle = '#020617';
+      c.lineWidth = 2.5;
+      c.strokeRect(o.x, o.y, o.w, o.h);
+    }
+
+    function drawClassicMap() {
+      // Ocean & beach
+      ctx.fillStyle = '#0c4a6e';
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+      ctx.fillStyle = '#15803d';
+      ctx.fillRect(0, 0, WORLD_W, ZONES.beachY);
+      ctx.fillStyle = '#fde68a';
+      ctx.fillRect(0, ZONES.beachY, WORLD_W, 420);
+
+      // Campfire clearing
+      ctx.fillStyle = '#d97706';
+      ctx.beginPath(); ctx.arc(COURTYARD.x, COURTYARD.y, COURTYARD.r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath(); ctx.arc(COURTYARD.x, COURTYARD.y, 26 + Math.sin(elapsed * 8) * 3, 0, Math.PI * 2); ctx.fill();
+
+      // Zone floors
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(ZONES.dropship.x, ZONES.dropship.y, ZONES.dropship.w, ZONES.dropship.h);
+      ctx.fillStyle = '#065f46';
+      ctx.fillRect(ZONES.greenhouse.x, ZONES.greenhouse.y, ZONES.greenhouse.w, ZONES.greenhouse.h);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(ZONES.lab.x, ZONES.lab.y, ZONES.lab.w, ZONES.lab.h);
+
+      // Jail compound
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+      ctx.fillRect(JAIL_ZONE.x, JAIL_ZONE.y, JAIL_ZONE.w, JAIL_ZONE.h);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(JAIL_ZONE.x, JAIL_ZONE.y, JAIL_ZONE.w, JAIL_ZONE.h);
+      ctx.font = '900 22px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillText('JAIL', JAIL_ZONE.x + JAIL_ZONE.w / 2, JAIL_ZONE.y + JAIL_ZONE.h / 2);
+
+      // Obstacles
+      for (const o of OBSTACLES) {
+        const col = o.type === 'mushroom' ? '#a855f7'
+          : o.type === 'hedge' ? '#166534'
+          : o.type === 'cliff' ? '#475569'
+          : o.type === 'glasswall' ? '#38bdf8'
+          : o.type === 'planter' ? '#15803d'
+          : o.type === 'boulder' ? '#64748b'
+          : '#334155';
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.roundRect(o.x, o.y, o.w, o.h, o.type === 'mushroom' || o.type === 'boulder' ? 24 : 8); ctx.fill(); ctx.stroke();
+      }
+    }
+
+    function drawClassicMinimap(viewer) {
+      const mw = 152, mh = 114;
+      const mx = vw - mw - 14, my = vh - mh - 14;
+      const sx = mw / WORLD_W, sy = mh / WORLD_H;
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(mx, my, mw, mh, 10); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.4)';
+      ctx.fillRect(mx + JAIL_ZONE.x * sx, my + JAIL_ZONE.y * sy, JAIL_ZONE.w * sx, JAIL_ZONE.h * sy);
+      if (viewer) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(mx + viewer.x * sx, my + viewer.y * sy, 3.5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+
     function updateWaitingRoomHUD() {
       const codeEl = document.getElementById('waitingRoomCodeLabel');
       const countEl = document.getElementById('waitingRoomCount');
       const roomStartBtn = document.getElementById('roomStartBtn');
       const startGameBtn = document.getElementById('startGameBtn');
+      if (codeEl) codeEl.textContent = MP.roomCode ? `ROOM: ${MP.roomCode}` : (config.gameMode === 'imposter' ? 'IMPOSTER LOBBY' : 'SOLO LOBBY');
+      if (countEl) {
+        const n = Math.max(1, waitingPlayers.size);
+        countEl.textContent = `${n} Player${n === 1 ? '' : 's'}`;
+      }
       const isClient = MP.mode === 'client';
       if (roomStartBtn) roomStartBtn.classList.toggle('hidden', isClient);
       if (startGameBtn) startGameBtn.classList.toggle('hidden', isClient);
-      if (codeEl) {
-        codeEl.textContent = MP.roomCode ? `ROOM: ${MP.roomCode}` : 'SOLO LOBBY';
-      }
-      if (countEl) {
-        const count = MP.mode === 'host'
-          ? 1 + MP.conns.size
-          : Math.max(1, waitingPlayers.size);
-        countEl.textContent = `${count} Player${count === 1 ? '' : 's'}`;
-      }
-    }
-
-    function ensureLocalWaitingPlayer() {
-      const myId = MP.peer?.id || 'local';
-      let me = waitingPlayers.get(myId);
-      if (!me) {
-        me = {
-          id: myId,
-          name: config.playerName || 'YOU',
-          x: 0,
-          y: 0,
-          vx: 0,
-          vy: 0,
-          color: '#38bdf8',
-          isPlayer: true
-        };
-        waitingPlayers.set(myId, me);
-      } else {
-        me.name = config.playerName || 'YOU';
-        me.isPlayer = true;
-      }
-      return me;
     }
 
     function updateWaitingRoom(dt) {
       elapsed += dt;
-      const halfW = WAITING_ROOM.w / 2 - PLAYER_RADIUS - 16;
-      const halfH = WAITING_ROOM.h / 2 - PLAYER_RADIUS - 16;
-
-      let dirX = 0, dirY = 0;
-      if (lobbyOverlay.classList.contains('hidden')) {
-        if (keys['w'] || keys['arrowup']) dirY -= 1;
-        if (keys['s'] || keys['arrowdown']) dirY += 1;
-        if (keys['a'] || keys['arrowleft']) dirX -= 1;
-        if (keys['d'] || keys['arrowright']) dirX += 1;
-        if (touchDir.active) { dirX = touchDir.x; dirY = touchDir.y; }
-        const m = Math.hypot(dirX, dirY);
-        if (m > 1) { dirX /= m; dirY /= m; }
+      const myId = MP.peer?.id || 'local-p1';
+      if (!waitingPlayers.has(myId)) {
+        waitingPlayers.set(myId, {
+          id: myId,
+          name: config.playerName || 'YOU',
+          x: WAITING_ROOM.w / 2,
+          y: WAITING_ROOM.h / 2 + 55,
+          vx: 0, vy: 0,
+          color: '#38bdf8',
+          isPlayer: true,
+        });
       }
+      const me = waitingPlayers.get(myId);
+      me.name = config.playerName || 'YOU';
+
+      let dx = 0, dy = 0;
+      if (TEST_MODE.unlocked && TEST_MODE.enabled) {
+        if (keys['w']) dy -= 1;
+        if (keys['s']) dy += 1;
+        if (keys['a']) dx -= 1;
+        if (keys['d']) dx += 1;
+      } else {
+        if (keys['w'] || keys['arrowup']) dy -= 1;
+        if (keys['s'] || keys['arrowdown']) dy += 1;
+        if (keys['a'] || keys['arrowleft']) dx -= 1;
+        if (keys['d'] || keys['arrowright']) dx += 1;
+      }
+      if (touchDir.active && lobbyOverlay.classList.contains('hidden')) {
+        dx = touchDir.x; dy = touchDir.y;
+      }
+      const m = Math.hypot(dx, dy);
+      if (m > 1) { dx /= m; dy /= m; }
 
       if (MP.mode === 'client') {
         if (MP.hostConn?.open && (elapsed - MP.lastClientInput > 0.04 || elapsed < MP.lastClientInput)) {
           MP.lastClientInput = elapsed;
-          try { MP.hostConn.send({ type: 'input', x: dirX, y: dirY }); } catch (_) {}
+          try { MP.hostConn.send({ type: 'input', x: dx, y: dy }); } catch (_) {}
         }
-        const smooth = clamp(dt * 14, 0, 1);
         for (const p of waitingPlayers.values()) {
           if (typeof p.targetX === 'number' && typeof p.targetY === 'number') {
-            p.targetX += (p.vx || 0) * dt;
-            p.targetY += (p.vy || 0) * dt;
-            p.x = lerp(p.x, p.targetX, smooth);
-            p.y = lerp(p.y, p.targetY, smooth);
+            p.x = lerp(p.x, p.targetX, clamp(dt * 14, 0, 1));
+            p.y = lerp(p.y, p.targetY, clamp(dt * 14, 0, 1));
           }
         }
         return;
       }
 
-      // Solo or Host
-      const me = ensureLocalWaitingPlayer();
-      const speed = 220;
-      me.vx = dirX * speed;
-      me.vy = dirY * speed;
-      me.x = clamp(me.x + me.vx * dt, -halfW, halfW);
-      me.y = clamp(me.y + me.vy * dt, -halfH, halfH);
+      const spd = 210;
+      me.vx = dx * spd; me.vy = dy * spd;
+      me.x = clamp(me.x + me.vx * dt, 28, WAITING_ROOM.w - 28);
+      me.y = clamp(me.y + me.vy * dt, 58, WAITING_ROOM.h - 28);
 
-      // Local Testing Mode P2 in Waiting Room (controlled with Arrow keys)
+      // Local Testing Mode P2 inside Waiting Room
       if (TEST_MODE.unlocked && TEST_MODE.enabled) {
-        let p2 = waitingPlayers.get(TEST_MODE.p2PeerId);
-        if (!p2) {
-          p2 = {
+        if (!waitingPlayers.has(TEST_MODE.p2PeerId)) {
+          waitingPlayers.set(TEST_MODE.p2PeerId, {
             id: TEST_MODE.p2PeerId,
             name: 'P2 (TEST)',
-            x: 80,
-            y: 0,
-            vx: 0,
-            vy: 0,
+            x: WAITING_ROOM.w / 2 + 80,
+            y: WAITING_ROOM.h / 2 + 55,
+            vx: 0, vy: 0,
             color: '#10b981',
-            isPlayer: false
-          };
-          waitingPlayers.set(TEST_MODE.p2PeerId, p2);
+            isPlayer: false,
+          });
         }
+        const p2 = waitingPlayers.get(TEST_MODE.p2PeerId);
         let p2x = 0, p2y = 0;
-        if (lobbyOverlay.classList.contains('hidden')) {
-          if (keys['arrowup']) p2y -= 1;
-          if (keys['arrowdown']) p2y += 1;
-          if (keys['arrowleft']) p2x -= 1;
-          if (keys['arrowright']) p2x += 1;
-        }
-        const m2 = Math.hypot(p2x, p2y);
-        if (m2 > 1) { p2x /= m2; p2y /= m2; }
-        p2.vx = p2x * speed;
-        p2.vy = p2y * speed;
-        p2.x = clamp(p2.x + p2.vx * dt, -halfW, halfW);
-        p2.y = clamp(p2.y + p2.vy * dt, -halfH, halfH);
+        if (keys['arrowup']) p2y -= 1;
+        if (keys['arrowdown']) p2y += 1;
+        if (keys['arrowleft']) p2x -= 1;
+        if (keys['arrowright']) p2x += 1;
+        const p2m = Math.hypot(p2x, p2y);
+        if (p2m > 1) { p2x /= p2m; p2y /= p2m; }
+        p2.vx = p2x * spd; p2.vy = p2y * spd;
+        p2.x = clamp(p2.x + p2.vx * dt, 28, WAITING_ROOM.w - 28);
+        p2.y = clamp(p2.y + p2.vy * dt, 58, WAITING_ROOM.h - 28);
       } else {
         waitingPlayers.delete(TEST_MODE.p2PeerId);
       }
 
-      // Broadcast waiting room positions to connected PeerJS clients
-      if (MP.mode === 'host' && MP.conns.size > 0) {
-        MP.syncTimer += dt;
-        if (MP.syncTimer >= 0.05) {
-          MP.syncTimer = 0;
-          const payload = [];
-          for (const p of waitingPlayers.values()) {
-            payload.push({ id: p.id, name: p.name, x: Math.round(p.x), y: Math.round(p.y), vx: Math.round(p.vx), vy: Math.round(p.vy), color: p.color });
+      // Sync connected PeerJS clients in Waiting Room
+      if (MP.mode === 'host') {
+        const activeIds = new Set([myId, ...MP.conns.keys()]);
+        if (TEST_MODE.unlocked && TEST_MODE.enabled) activeIds.add(TEST_MODE.p2PeerId);
+        for (const id of Array.from(waitingPlayers.keys())) {
+          if (!activeIds.has(id)) waitingPlayers.delete(id);
+        }
+        let idx = 2;
+        for (const [peerId] of MP.conns.entries()) {
+          if (!waitingPlayers.has(peerId)) {
+            waitingPlayers.set(peerId, {
+              id: peerId,
+              name: MP.remoteNames.get(peerId) || `P${idx}`,
+              x: WAITING_ROOM.w / 2 + rand(-90, 90),
+              y: WAITING_ROOM.h / 2 + rand(-40, 80),
+              vx: 0, vy: 0,
+              color: '#10b981',
+              isPlayer: false,
+            });
           }
+          const wp = waitingPlayers.get(peerId);
+          wp.name = MP.remoteNames.get(peerId) || `P${idx}`;
+          const inp = MP.remoteInputs.get(peerId) || { x: 0, y: 0 };
+          wp.vx = (inp.x || 0) * spd;
+          wp.vy = (inp.y || 0) * spd;
+          wp.x = clamp(wp.x + wp.vx * dt, 28, WAITING_ROOM.w - 28);
+          wp.y = clamp(wp.y + wp.vy * dt, 58, WAITING_ROOM.h - 28);
+          idx++;
+        }
+        MP.syncTimer += dt;
+        if (MP.syncTimer >= 0.05 && MP.conns.size > 0) {
+          MP.syncTimer = 0;
+          const players = Array.from(waitingPlayers.values()).map(p => ({
+            id: p.id, name: p.name,
+            x: Math.round(p.x), y: Math.round(p.y),
+            vx: Math.round(p.vx), vy: Math.round(p.vy),
+            color: p.color,
+          }));
           for (const conn of MP.conns.values()) {
             if (conn.open) {
-              try { conn.send({ type: 'roomState', players: payload }); } catch (_) {}
+              try { conn.send({ type: 'roomState', players }); } catch (_) {}
             }
           }
         }
       }
     }
 
-    function renderWaitingRoom() {
+    function render() {
+      const viewer = (TEST_MODE.unlocked && TEST_MODE.enabled && TEST_MODE.activeView === 2)
+        ? (entities.find(e => e.peerId === TEST_MODE.p2PeerId) || getPlayer())
+        : getPlayer();
+
+      const tx = Math.round(vw / 2 - camera.x);
+      const ty = Math.round(vh / 2 - camera.y);
+
+      if (config.gameMode !== 'imposter') {
+        ctx.clearRect(0, 0, vw, vh);
+        ctx.save();
+        ctx.translate(tx, ty);
+        drawClassicMap();
+
+        // Guard Link Beams
+        for (const g of entities) {
+          if (!g.isGuarding || !g.guardTargetId) continue;
+          const k = entities.find(e => e.id === g.guardTargetId);
+          if (!k) continue;
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+          ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(g.x, g.y); ctx.lineTo(k.x, k.y); ctx.stroke();
+        }
+
+        const sorted = [...entities].sort((a, b) => a.y - b.y);
+        for (const e of sorted) drawEntity(e, viewer);
+
+        for (const p of particles) {
+          ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
+          ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        ctx.font = '800 14px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const t of floatingTexts) {
+          ctx.globalAlpha = clamp(t.life / t.maxLife, 0, 1);
+          ctx.fillStyle = '#0f172a'; ctx.fillText(t.text, t.x + 1, t.y + 1);
+          ctx.fillStyle = t.color; ctx.fillText(t.text, t.x, t.y);
+        }
+        ctx.globalAlpha = 1;
+        ctx.restore();
+
+        drawClassicMinimap(viewer);
+        drawVirtualJoystick();
+        return;
+      }
+
+      // === IMPOSTER MODE (NO MINIMAP, 360° VISION RADIUS) ===
       ctx.clearRect(0, 0, vw, vh);
-      ctx.fillStyle = '#0b1120';
-      ctx.fillRect(0, 0, vw, vh);
-
       ctx.save();
-      ctx.translate(Math.round(vw / 2), Math.round(vh / 2));
+      ctx.translate(tx, ty);
 
-      const hw = WAITING_ROOM.w / 2;
-      const hh = WAITING_ROOM.h / 2;
+      drawShipFloor();
+      for (const o of activeObstacles) drawShipObstacle(ctx, o);
 
-      // Room floor
-      ctx.fillStyle = '#1e293b';
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.roundRect(-hw, -hh, WAITING_ROOM.w, WAITING_ROOM.h, 28);
-      ctx.fill();
-      ctx.stroke();
+      // 7. Visibility Check Helper for Stealth Entities / FX (radius + LOS only)
+      const visRadius = config.visionRadius;
+      const canSeePoint = (pt, extra = 12) => {
+        if (!viewer) return true;
+        return canEntitySee(viewer, { id: -1, x: pt.x, y: pt.y }, extra);
+      };
 
-      // Floor grid
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-      ctx.lineWidth = 2;
-      for (let x = -hw + 60; x < hw; x += 60) {
-        ctx.beginPath(); ctx.moveTo(x, -hh + 6); ctx.lineTo(x, hh - 6); ctx.stroke();
+      // Guard Link Beams (only draw if visible inside radius)
+      for (const g of entities) {
+        if (!g.isGuarding || !g.guardTargetId) continue;
+        const k = entities.find(e => e.id === g.guardTargetId);
+        if (!k) continue;
+        if (!canSeePoint(g) && !canSeePoint(k)) continue;
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(g.x, g.y); ctx.lineTo(k.x, k.y); ctx.stroke();
       }
-      for (let y = -hh + 60; y < hh; y += 60) {
-        ctx.beginPath(); ctx.moveTo(-hw + 6, y); ctx.lineTo(hw - 6, y); ctx.stroke();
+
+      // Entities strictly hidden behind walls & outside vision radius
+      const sorted = [...entities].sort((a, b) => a.y - b.y);
+      for (const e of sorted) {
+        if (viewer && e.id !== viewer.id && !canEntitySee(viewer, e)) continue;
+        drawEntity(e, viewer);
       }
 
-      // Center rug
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(-140, -80, 280, 160, 20);
-      ctx.fill();
-      ctx.stroke();
+      // Visible particles & floating texts
+      for (const p of particles) {
+        if (!canSeePoint(p)) continue;
+        ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
 
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.25)';
-      ctx.font = '800 26px Inter, sans-serif';
+      ctx.font = '800 14px Inter, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(MP.roomCode ? `ROOM ${MP.roomCode}` : 'WAITING ROOM', 0, 0);
+      for (const t of floatingTexts) {
+        if (viewer && dist(viewer, t) > 48 && !canSeePoint(t)) continue;
+        ctx.globalAlpha = clamp(t.life / t.maxLife, 0, 1);
+        ctx.fillStyle = '#0f172a'; ctx.fillText(t.text, t.x + 1, t.y + 1);
+        ctx.fillStyle = t.color; ctx.fillText(t.text, t.x, t.y);
+      }
+      ctx.globalAlpha = 1;
 
-      // Draw waiting players (crab-walk upright)
+      ctx.restore();
+
+      // 8. 360° RAYCASTED VISION RADIUS PASS (no directional flashlight overlay)
+      if (viewer) {
+        const { poly, hitWalls } = computeVisibility(viewer.x, viewer.y, visRadius);
+        const svx = viewer.x + tx;
+        const svy = viewer.y + ty;
+
+        // 8a. Build soft-feathered, wall-occluded 360° radial cutout mask on beamCanvas
+        beamCtx.save();
+        beamCtx.globalCompositeOperation = 'source-over';
+        beamCtx.clearRect(0, 0, vw, vh);
+
+        const distGrad = beamCtx.createRadialGradient(svx, svy, 0, svx, svy, visRadius);
+        distGrad.addColorStop(0.0,  'rgba(255, 255, 255, 1)');
+        distGrad.addColorStop(0.58, 'rgba(255, 255, 255, 0.96)');
+        distGrad.addColorStop(0.86, 'rgba(255, 255, 255, 0.44)');
+        distGrad.addColorStop(1.0,  'rgba(255, 255, 255, 0)');
+        beamCtx.fillStyle = distGrad;
+        beamCtx.beginPath();
+        if (poly.length > 2) {
+          beamCtx.moveTo(poly[0].x + tx, poly[0].y + ty);
+          for (let i = 1; i < poly.length; i++) beamCtx.lineTo(poly[i].x + tx, poly[i].y + ty);
+          beamCtx.closePath();
+          beamCtx.fill();
+        }
+        beamCtx.restore();
+
+        // 8b. Darken screen on lightCanvas, then punch out the 360° vision mask
+        lightCtx.save();
+        lightCtx.globalCompositeOperation = 'source-over';
+        lightCtx.clearRect(0, 0, vw, vh);
+        lightCtx.fillStyle = 'rgba(2, 6, 18, 0.96)';
+        lightCtx.fillRect(0, 0, vw, vh);
+        lightCtx.globalCompositeOperation = 'destination-out';
+        lightCtx.drawImage(beamCanvas, 0, 0, vw, vh);
+        lightCtx.restore();
+
+        ctx.drawImage(lightCanvas, 0, 0, vw, vh);
+
+        // 9. CLOSE-WALL REVEAL PASS (Shows full 2.5D thickness of all nearby walls smoothly, never popping)
+        lightCtx.save();
+        lightCtx.globalCompositeOperation = 'source-over';
+        lightCtx.clearRect(0, 0, vw, vh);
+        lightCtx.save();
+        lightCtx.translate(tx, ty);
+        for (const o of activeObstacles) {
+          const cx = clamp(viewer.x, o.x, o.x + o.w);
+          const cy = clamp(viewer.y, o.y, o.y + o.h);
+          if (Math.hypot(viewer.x - cx, viewer.y - cy) <= visRadius + 120) {
+            drawShipObstacle(lightCtx, o);
+          }
+        }
+        lightCtx.restore();
+
+        lightCtx.globalCompositeOperation = 'destination-in';
+        const wGrad = lightCtx.createRadialGradient(svx, svy, 0, svx, svy, visRadius * 1.08);
+        wGrad.addColorStop(0.0,  'rgba(255, 255, 255, 1)');
+        wGrad.addColorStop(0.62, 'rgba(255, 255, 255, 0.96)');
+        wGrad.addColorStop(0.86, 'rgba(255, 255, 255, 0.54)');
+        wGrad.addColorStop(1.0,  'rgba(255, 255, 255, 0)');
+        lightCtx.fillStyle = wGrad;
+        lightCtx.beginPath();
+        lightCtx.arc(svx, svy, visRadius * 1.08, 0, Math.PI * 2);
+        lightCtx.fill();
+        lightCtx.restore();
+
+        ctx.drawImage(lightCanvas, 0, 0, vw, vh);
+
+        // Keep viewer's own character & nameplate crisply visible on top
+        ctx.save();
+        ctx.translate(tx, ty);
+        drawEntity(viewer, viewer);
+        ctx.restore();
+      }
+
+      if (showShipMap) drawShipMapOverlay();
+      drawVirtualJoystick();
+    }
+
+    function renderWaitingRoom() {
+      ctx.fillStyle = '#050814';
+      ctx.fillRect(0, 0, vw, vh);
+
+      // Subtle background stars
+      for (let i = 0; i < 65; i++) {
+        const sx = (i * 211 + 37) % vw;
+        const sy = (i * 157 + 73) % vh;
+        ctx.globalAlpha = 0.25 + 0.4 * Math.abs(Math.sin(elapsed * 1.2 + i));
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(sx, sy, 2, 2);
+      }
+      ctx.globalAlpha = 1;
+
+      const scale = Math.min(1, (vw - 24) / WAITING_ROOM.w, (vh - 140) / WAITING_ROOM.h);
+      const rw = WAITING_ROOM.w;
+      const rh = WAITING_ROOM.h;
+
+      ctx.save();
+      ctx.translate(vw / 2, vh / 2);
+      ctx.scale(scale, scale);
+      ctx.translate(-rw / 2, -rh / 2);
+
+      // Outer room hull frame
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.roundRect(-18, -28, rw + 36, rh + 46, 26); ctx.fill(); ctx.stroke();
+
+      // Floor base & grid
+      ctx.fillStyle = '#273449';
+      ctx.beginPath(); ctx.roundRect(0, 0, rw, rh, 16); ctx.fill();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+      ctx.lineWidth = 1.5;
+      for (let x = 64; x < rw; x += 64) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, rh); ctx.stroke();
+      }
+      for (let y = 64; y < rh; y += 64) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(rw, y); ctx.stroke();
+      }
+
+      // Central rug with room code sign
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
+      ctx.strokeStyle = config.gameMode === 'imposter' ? 'rgba(244, 63, 94, 0.55)' : 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.roundRect(rw / 2 - 150, rh / 2 - 75, 300, 150, 20); ctx.fill(); ctx.stroke();
+
+      ctx.font = '900 24px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(MP.roomCode ? `ROOM ${MP.roomCode}` : 'WAITING ROOM', rw / 2, rh / 2 - 16);
+      ctx.font = '700 12px Inter, sans-serif';
+      ctx.fillStyle = config.gameMode === 'imposter' ? '#fda4af' : '#7dd3fc';
+      ctx.fillText(config.gameMode === 'imposter' ? 'IMPOSTER MODE • VISION RADIUS' : 'CLASSIC ISLAND MODE', rw / 2, rh / 2 + 16);
+
+      // Decorative waiting-room props along top wall
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.roundRect(42, 12, 92, 34, 8); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.roundRect(rw - 134, 12, 92, 34, 8); ctx.fill(); ctx.stroke();
+
+      // Draw waiting room avatars (upright crab-walk)
       const list = Array.from(waitingPlayers.values()).sort((a, b) => a.y - b.y);
       for (const p of list) {
-        const speed = Math.hypot(p.vx || 0, p.vy || 0);
-        const stride = speed > 15 ? Math.sin(elapsed * 13) : 0;
-        const bob = speed > 15 ? Math.abs(Math.cos(elapsed * 13)) * 1.8 : 0;
+        const moving = Math.hypot(p.vx || 0, p.vy || 0) > 8;
+        const stride = moving ? Math.sin(elapsed * 13 + p.name.length) : 0;
+        const bob = moving ? Math.abs(Math.cos(elapsed * 13 + p.name.length)) * 1.8 : 0;
 
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.4)';
-        ctx.beginPath();
-        ctx.ellipse(p.x, p.y + 15, 18, 8, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (p.isPlayer) {
-          ctx.strokeStyle = '#f8fafc';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, 24, 0, Math.PI * 2);
-          ctx.stroke();
-        }
+        ctx.save();
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.42)';
+        ctx.beginPath(); ctx.ellipse(p.x, p.y + 15, 18, 8, 0, 0, Math.PI * 2); ctx.fill();
 
         ctx.save();
         ctx.translate(p.x, p.y - bob);
@@ -2203,52 +3045,30 @@
         ctx.fillStyle = p.color || '#38bdf8';
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.roundRect(-14, -7, 28, 15, 7);
-        ctx.fill();
-        ctx.stroke();
-
+        ctx.beginPath(); ctx.roundRect(-14, -7, 28, 15, 7); ctx.fill(); ctx.stroke();
         ctx.beginPath();
         ctx.ellipse(-15, -stride * 4.5, 4.2, 6.5, 0.15, 0, Math.PI * 2);
         ctx.ellipse(15, stride * 4.5, 4.2, 6.5, -0.15, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        ctx.fill(); ctx.stroke();
 
         ctx.fillStyle = '#fde68a';
-        ctx.beginPath();
-        ctx.arc(0, -1, 9.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, -1, 9.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.restore();
 
-        ctx.font = '700 11px Inter, sans-serif';
-        const nw = ctx.measureText(p.name).width + 12;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.beginPath();
-        ctx.roundRect(p.x - nw / 2, p.y + 19, nw, 17, 6);
-        ctx.fill();
-        ctx.fillStyle = p.isPlayer ? '#38bdf8' : '#f8fafc';
-        ctx.fillText(p.name, p.x, p.y + 27.5);
+        ctx.font = '700 12px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.strokeStyle = 'rgba(2, 6, 23, 0.9)';
+        ctx.lineWidth = 3;
+        ctx.strokeText(p.name || 'YOU', p.x, p.y + 18);
+        ctx.fillStyle = p.isPlayer ? '#bae6fd' : '#f8fafc';
+        ctx.fillText(p.name || 'YOU', p.x, p.y + 18);
+        ctx.restore();
       }
 
       ctx.restore();
 
-      // Virtual Touch Joystick (mobile)
-      if (touchDir.active) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(touchDir.startX, touchDir.startY, 48, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.78)';
-        ctx.beginPath();
-        ctx.arc(touchDir.currX, touchDir.currY, 22, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
+      drawVirtualJoystick();
     }
 
     function gameLoop(ts) {
@@ -2360,6 +3180,10 @@
       config.guardBreakCooldown = parseFloat(e.target.value);
       document.getElementById('breakVal').textContent = `${config.guardBreakCooldown.toFixed(1)}s`;
     };
+    document.getElementById('guardDurationSlider').oninput = (e) => {
+      config.guardDuration = parseFloat(e.target.value);
+      document.getElementById('guardDurationVal').textContent = `${config.guardDuration.toFixed(1)}s`;
+    };
     document.getElementById('aggressionSlider').oninput = (e) => {
       config.guardAggression = parseInt(e.target.value, 10);
       document.getElementById('aggressionVal').textContent = `${config.guardAggression}%`;
@@ -2375,6 +3199,18 @@
     document.getElementById('teamBSpeedSlider').oninput = (e) => {
       config.teamBSpeed = parseInt(e.target.value, 10);
       document.getElementById('teamBSpeedVal').textContent = config.teamBSpeed;
+    };
+    document.getElementById('visionSlider').oninput = (e) => {
+      config.visionRadius = parseInt(e.target.value, 10);
+      document.getElementById('visionVal').textContent = `${config.visionRadius}px`;
+    };
+    document.getElementById('modeClassicBtn').onclick = () => {
+      if (MP.mode === 'client') return;
+      applyMapMode('classic');
+    };
+    document.getElementById('modeImposterBtn').onclick = () => {
+      if (MP.mode === 'client') return;
+      applyMapMode('imposter');
     };
 
     function bindActionBtn(btn, handler) {
@@ -2474,6 +3310,7 @@
     document.getElementById('roomStartBtn').onclick = startGame;
     document.getElementById('menuBtn').onclick = () => {
       gameActive = false;
+      showShipMap = false;
       inWaitingRoom = true;
       hud.classList.add('hidden');
       actionBar.classList.add('hidden');
@@ -2481,6 +3318,9 @@
       lobbyOverlay.classList.add('hidden');
       document.getElementById('waitingRoomHUD').classList.remove('hidden');
       updateWaitingRoomHUD();
+    };
+    document.getElementById('mapBtn').onclick = () => {
+      if (config.gameMode === 'imposter') showShipMap = !showShipMap;
     };
     document.getElementById('backToLobbyBtn').onclick = () => {
       gameOverOverlay.classList.add('hidden');
@@ -2496,6 +3336,7 @@
 
     window.onload = function () {
       resizeCanvas();
+      applyMapMode(config.gameMode);
       buildLobbyUI();
       updateWaitingRoomHUD();
       requestAnimationFrame(gameLoop);
