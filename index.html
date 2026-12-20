@@ -1219,6 +1219,11 @@
       // Assign connected PeerJS clients to non-host entities
       if (MP.mode === 'host' && MP.conns.size > 0) {
         const available = entities.filter(e => !e.isPlayer);
+        // Shuffle available slots so P2/P3/etc. get random roles instead of always King
+        for (let i = available.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [available[i], available[j]] = [available[j], available[i]];
+        }
         let idx = 0;
         for (const [peerId, conn] of MP.conns.entries()) {
           const slot = available[idx++];
