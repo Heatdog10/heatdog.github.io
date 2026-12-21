@@ -90,6 +90,9 @@
       <button id="mapBtn" class="hidden glass-panel rounded-xl px-3 h-10 text-xs font-bold hover:bg-slate-800 transition flex items-center gap-1.5" title="Toggle Ship Map (M)">
         <span>🗺️</span><span class="hidden sm:inline">Map</span>
       </button>
+      <button id="voiceBtn" class="glass-panel rounded-xl px-3 h-10 text-xs font-bold hover:bg-slate-800 transition flex items-center gap-1.5" title="Toggle Proximity Voice Chat">
+        <span id="voiceIcon">🎙️</span><span id="voiceLabel" class="hidden sm:inline">Mic Off</span>
+      </button>
       <button id="muteBtn" class="glass-panel rounded-xl w-10 h-10 flex items-center justify-center text-base hover:bg-slate-800 transition" title="Toggle Sound">🔊</button>
       <button id="restartBtn" class="glass-panel rounded-xl px-3 h-10 text-xs font-bold hover:bg-slate-800 transition" title="Restart Round">↻</button>
       <button id="menuBtn" class="glass-panel rounded-xl px-3 h-10 text-xs font-bold hover:bg-slate-800 transition" title="Lobby">Lobby</button>
@@ -135,13 +138,16 @@
         <div class="w-px h-4 bg-slate-700"></div>
         <span id="waitingRoomCount" class="text-xs font-bold text-slate-300">1 Player</span>
       </div>
+      <button id="lobbyVoiceBtn" class="glass-panel pointer-events-auto rounded-2xl px-3.5 py-2 text-xs font-bold hover:bg-slate-800 transition flex items-center gap-1.5">
+        <span id="lobbyVoiceIcon">🎙️</span><span id="lobbyVoiceLabel">Mic Off</span>
+      </button>
     </div>
 
     <div class="flex items-center justify-center gap-3 pb-2">
-      <button id="openCustomizeBtn" class="glass-panel pointer-events-auto px-5 py-3 rounded-2xl font-extrabold text-sm text-white hover:bg-slate-800/90 border border-slate-600/70 transition flex items-center gap-2">
-        <span>⚙️</span><span>CUSTOMIZE</span>
+      <button id="openCustomizeBtn" class="glass-panel pointer-events-auto px-5 py-3 rounded-2xl font-bold text-sm text-white hover:bg-slate-800 transition flex items-center gap-2">
+        <span>⚙️</span><span>Customize</span>
       </button>
-      <button id="roomStartBtn" class="btn-primary pointer-events-auto px-8 py-3 rounded-2xl font-black text-sm sm:text-base tracking-wide text-white">
+      <button id="roomStartBtn" class="btn-primary pointer-events-auto px-8 py-3 rounded-2xl font-black text-sm tracking-wide text-white">
         START
       </button>
     </div>
@@ -876,6 +882,11 @@
         updateWaitingRoomHUD();
       });
 
+      peer.on('call', (call) => {
+        call.answer(VOICE.localStream || undefined);
+        handleIncomingVoiceCall(call);
+      });
+
       peer.on('connection', (conn) => {
         conn.on('open', () => {
           MP.conns.set(conn.peer, conn);
@@ -883,6 +894,7 @@
           setMpStatus(`Room: ${MP.roomCode} (${MP.conns.size} joined)`, 'text-emerald-300');
           updateLobbyRoster();
           updateWaitingRoomHUD();
+          if (VOICE.enabled && VOICE.localStream) callPeerForVoice(conn.peer);
         });
         conn.on('data', (data) => {
           if (!data || typeof data !== 'object') return;
@@ -953,6 +965,7 @@
           try { conn.send({ type: 'hello', name: config.playerName }); } catch (_) {}
           setMpStatus(`Joined ${code}! Waiting for host...`, 'text-sky-300');
           updateWaitingRoomHUD();
+          if (VOICE.enabled && VOICE.localStream) callPeerForVoice(`undercover-game-${code}`);
         });
         conn.on('data', (data) => {
           if (!data || typeof data !== 'object') return;
@@ -1028,218 +1041,118 @@
       });
     }
 
-    function broadcastStateToClients() {
-      if (MP.mode !== 'host' || MP.conns.size === 0) return;
-      for (const [peerId, conn] of MP.conns.entries()) {
-        if (!conn.open) continue;
-        const clientEnt = entities.find(e => e.peerId === peerId);
-        const canSeeChaser = clientEnt && clientEnt.team === 'B';
-        const safeEntities = entities.map(e => ({
-          id: e.id,
-          name: e.name,
-          role: (!canSeeChaser && e.role === 'chaser') ? 'civilian' : e.role,
-          team: e.team,
-          x: Math.round(e.x),
-          y: Math.round(e.y),
-          vx: Math.round(e.vx),
-          vy: Math.round(e.vy),
-          facing: e.facing,
-          jailed: e.jailed,
-          stamina: Math.round(e.stamina),
-          isGuarding: e.isGuarding,
-          guardTargetId: e.guardTargetId,
-          reattachCd: e.reattachCd,
-          guardBreakCd: e.guardBreakCd,
-          fakeTagCd: e.fakeTagCd,
-          fakeTagAnim: e.fakeTagAnim,
-        }));
-        try { conn.send({ type: 'state', entities: safeEntities, elapsed }); } catch (_) {}
-      }
-    }
-
-    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-    function rand(lo, hi) { return lo + Math.random() * (hi - lo); }
-    function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
-    function lerp(a, b, t) { return a + (b - a) * t; }
-
-    function resizeCanvas() {
-      const dpr = window.devicePixelRatio || 1;
-      vw = window.innerWidth;
-      vh = window.innerHeight;
-      canvas.width = Math.floor(vw * dpr);
-      canvas.height = Math.floor(vh * dpr);
-      canvas.style.width = vw + 'px';
-      canvas.style.height = vh + 'px';
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      lightCanvas.width = Math.max(1, vw);
-      lightCanvas.height = Math.max(1, vh);
-      beamCanvas.width = Math.max(1, vw);
-      beamCanvas.height = Math.max(1, vh);
-    }
-    window.addEventListener('resize', resizeCanvas);
-
     // =========================================================================
-    // 4. INPUT
+    // 3C. WEBRTC PROXIMITY VOICE CHAT (PeerJS Audio Calls)
     // =========================================================================
-    let mouseAim = { x: 0, y: 0, active: false };
-    window.addEventListener('mousemove', (e) => {
-      mouseAim.x = e.clientX;
-      mouseAim.y = e.clientY;
-      mouseAim.active = true;
-    });
-
-    window.addEventListener('keydown', (e) => {
-      const k = e.key.toLowerCase();
-      keys[k] = true;
-      if (!gameActive) return;
-      if (k === ' ' || k === 'spacebar') {
-        e.preventDefault();
-        const p = getPlayer();
-        if (!p || p.jailed) return;
-        if (MP.mode === 'client' && MP.hostConn?.open) {
-          MP.hostConn.send({ type: 'action', action: p.team === 'A' ? 'jail' : 'fake' });
-          return;
-        }
-        if (p.team === 'A') performJail(p);
-        else performFakeTag(p);
-      } else if (k === 'e') {
-        const p = getPlayer();
-        if (!p || p.jailed) return;
-        if (MP.mode === 'client' && MP.hostConn?.open) {
-          if (p.role === 'democrat' || p.role === 'chaser') MP.hostConn.send({ type: 'action', action: 'free' });
-          return;
-        }
-        if (p.role === 'democrat' || p.role === 'chaser') performFree(p);
-      } else if (k === 'm' && config.gameMode === 'imposter') {
-        showShipMap = !showShipMap;
-      }
-    });
-    window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
-
-    canvas.addEventListener('touchstart', (e) => {
-      const canMove = gameActive || (inWaitingRoom && lobbyOverlay.classList.contains('hidden'));
-      if (!canMove || !e.changedTouches.length || touchDir.active) return;
-      e.preventDefault();
-      mouseAim.active = false;
-      const t = e.changedTouches[0];
-      touchDir.id = t.identifier;
-      touchDir.active = true;
-      touchDir.startX = t.clientX;
-      touchDir.startY = t.clientY;
-      touchDir.currX = touchDir.startX;
-      touchDir.currY = touchDir.startY;
-      touchDir.x = 0; touchDir.y = 0;
-    }, { passive: false });
-    canvas.addEventListener('touchmove', (e) => {
-      if (!touchDir.active) return;
-      let t = null;
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === touchDir.id) { t = e.changedTouches[i]; break; }
-      }
-      if (!t) return;
-      e.preventDefault();
-      const tx = t.clientX;
-      const ty = t.clientY;
-      const dx = tx - touchDir.startX;
-      const dy = ty - touchDir.startY;
-      const maxR = 48;
-      const mag = Math.hypot(dx, dy);
-      if (mag > 6) {
-        const clamped = Math.min(maxR, mag);
-        const s = clamped / maxR;
-        touchDir.x = (dx / mag) * s;
-        touchDir.y = (dy / mag) * s;
-        touchDir.currX = touchDir.startX + (dx / mag) * clamped;
-        touchDir.currY = touchDir.startY + (dy / mag) * clamped;
-      } else {
-        touchDir.x = 0; touchDir.y = 0;
-        touchDir.currX = tx; touchDir.currY = ty;
-      }
-    }, { passive: false });
-    const endTouch = (e) => {
-      if (!touchDir.active) return;
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === touchDir.id) {
-          touchDir.active = false;
-          touchDir.id = null;
-          touchDir.x = 0;
-          touchDir.y = 0;
-          break;
-        }
-      }
+    const VOICE = {
+      enabled: false,
+      localStream: null,
+      calls: new Map(),   // peerId -> MediaConnection
+      audios: new Map(),  // peerId -> HTMLAudioElement
     };
-    canvas.addEventListener('touchend', endTouch, { passive: true });
-    canvas.addEventListener('touchcancel', endTouch, { passive: true });
 
-    // =========================================================================
-    // 5. EFFECTS & ANNOUNCEMENTS
-    // =========================================================================
-    function showAnnouncement(msg, dur = 4.5) {
-      announcementBar.textContent = msg;
-      announcementBar.classList.remove('hidden');
-      announceTimer = dur;
-    }
-
-    function spawnParticles(x, y, color, count = 12, speed = 120) {
-      for (let i = 0; i < count; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const s = rand(speed * 0.35, speed);
-        particles.push({
-          x, y,
-          vx: Math.cos(a) * s,
-          vy: Math.sin(a) * s,
-          r: rand(2.5, 5.5),
-          color,
-          life: rand(0.35, 0.75),
-          maxLife: 0.75,
-        });
+    function updateVoiceButtons() {
+      const icon = VOICE.enabled ? '🟢' : '🎙️';
+      const label = VOICE.enabled ? 'Mic On' : 'Mic Off';
+      const pairs = [
+        ['voiceIcon', 'voiceLabel'],
+        ['lobbyVoiceIcon', 'lobbyVoiceLabel'],
+      ];
+      for (const [iId, lId] of pairs) {
+        const iEl = document.getElementById(iId);
+        const lEl = document.getElementById(lId);
+        if (iEl) iEl.textContent = icon;
+        if (lEl) lEl.textContent = label;
       }
     }
 
-    function spawnFloatingText(x, y, text, color = '#ffffff') {
-      floatingTexts.push({ x, y, text, color, life: 1.05, maxLife: 1.05 });
+    function handleIncomingVoiceCall(call) {
+      if (!call) return;
+      VOICE.calls.set(call.peer, call);
+      call.on('stream', (remoteStream) => {
+        let audio = VOICE.audios.get(call.peer);
+        if (!audio) {
+          audio = document.createElement('audio');
+          audio.autoplay = true;
+          audio.playsInline = true;
+          audio.style.display = 'none';
+          document.body.appendChild(audio);
+          VOICE.audios.set(call.peer, audio);
+        }
+        audio.srcObject = remoteStream;
+        audio.volume = 0;
+        audio.play().catch(() => {});
+      });
+      call.on('close', () => {
+        VOICE.calls.delete(call.peer);
+        const audio = VOICE.audios.get(call.peer);
+        if (audio) { audio.remove(); VOICE.audios.delete(call.peer); }
+      });
     }
 
-    // =========================================================================
-    // 6. COLLISION & OBSTACLE AVOIDANCE
-    // =========================================================================
-    function resolveObstacles(e) {
-      // World bounds
-      e.x = clamp(e.x, 26 + PLAYER_RADIUS, WORLD_W - 26 - PLAYER_RADIUS);
-      e.y = clamp(e.y, 26 + PLAYER_RADIUS, WORLD_H - 26 - PLAYER_RADIUS);
+    function callPeerForVoice(peerId) {
+      if (!MP.peer || !VOICE.localStream || VOICE.calls.has(peerId)) return;
+      try {
+        const call = MP.peer.call(peerId, VOICE.localStream);
+        handleIncomingVoiceCall(call);
+      } catch (_) {}
+    }
 
-      for (const o of activeObstacles) {
-        const cx = clamp(e.x, o.x, o.x + o.w);
-        const cy = clamp(e.y, o.y, o.y + o.h);
-        const dx = e.x - cx;
-        const dy = e.y - cy;
-        const dSq = dx * dx + dy * dy;
-
-        if (dSq < PLAYER_RADIUS * PLAYER_RADIUS) {
-          if (dSq > 0.0001) {
-            const d = Math.sqrt(dSq);
-            const nx = dx / d;
-            const ny = dy / d;
-            const overlap = PLAYER_RADIUS - d;
-            e.x += nx * overlap;
-            e.y += ny * overlap;
-            const vn = e.vx * nx + e.vy * ny;
-            if (vn < 0) {
-              e.vx -= vn * nx;
-              e.vy -= vn * ny;
-            }
-          } else {
-            // Inside rect: push out along minimum penetration axis
-            const left = e.x - o.x;
-            const right = o.x + o.w - e.x;
-            const top = e.y - o.y;
-            const bottom = o.y + o.h - e.y;
-            const m = Math.min(left, right, top, bottom);
-            if (m === left) { e.x = o.x - PLAYER_RADIUS; if (e.vx > 0) e.vx = 0; }
-            else if (m === right) { e.x = o.x + o.w + PLAYER_RADIUS; if (e.vx < 0) e.vx = 0; }
-            else if (m === top) { e.y = o.y - PLAYER_RADIUS; if (e.vy > 0) e.vy = 0; }
-            else { e.y = o.y + o.h + PLAYER_RADIUS; if (e.vy < 0) e.vy = 0; }
+    async function toggleVoiceChat() {
+      if (!VOICE.enabled) {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showAnnouncement('Mic unavailable in this browser/preview', 3);
+          return;
+        }
+        try {
+          VOICE.localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          VOICE.enabled = true;
+          updateVoiceButtons();
+          if (MP.mode === 'host') {
+            for (const peerId of MP.conns.keys()) callPeerForVoice(peerId);
+          } else if (MP.mode === 'client' && MP.hostConn?.peer) {
+            callPeerForVoice(MP.hostConn.peer);
           }
+          showAnnouncement('Proximity voice enabled!', 2.5);
+        } catch (err) {
+          showAnnouncement('Microphone permission denied', 3);
+        }
+      } else {
+        VOICE.enabled = false;
+        if (VOICE.localStream) {
+          VOICE.localStream.getTracks().forEach(t => t.stop());
+          VOICE.localStream = null;
+        }
+        for (const call of VOICE.calls.values()) { try { call.close(); } catch (_) {} }
+        VOICE.calls.clear();
+        for (const audio of VOICE.audios.values()) audio.remove();
+        VOICE.audios.clear();
+        updateVoiceButtons();
+      }
+    }
+
+    function updateProximityVoiceVolumes() {
+      if (VOICE.audios.size === 0) return;
+      if (inWaitingRoom) {
+        const myId = MP.peer?.id || 'local-p1';
+        const me = waitingPlayers.get(myId);
+        if (!me) return;
+        const maxD = 280;
+        for (const [peerId, audio] of VOICE.audios.entries()) {
+          const other = waitingPlayers.get(peerId);
+          if (!other) { audio.volume = 0; continue; }
+          const d = Math.hypot(me.x - other.x, me.y - other.y);
+          audio.volume = clamp(1 - d / maxD, 0, 1);
+        }
+      } else if (gameActive) {
+        const me = getPlayer();
+        if (!me) return;
+        const maxD = 520;
+        for (const [peerId, audio] of VOICE.audios.entries()) {
+          const other = entities.find(e => e.peerId === peerId);
+          if (!other) { audio.volume = 0; continue; }
+          const d = Math.hypot(me.x - other.x, me.y - other.y);
+          audio.volume = clamp(1 - d / maxD, 0, 1);
         }
       }
     }
@@ -1264,6 +1177,179 @@
       const m = Math.hypot(ax, ay);
       return m > 0.01 ? { x: ax / m, y: ay / m } : { x: 0, y: 0 };
     }
+
+    // =========================================================================
+    // 6. CORE UTILITIES, RESIZE & INPUT HANDLERS
+    // =========================================================================
+    const mouseAim = { active: false, x: 0, y: 0 };
+
+    function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function rand(min, max) { return min + Math.random() * (max - min); }
+    function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+    function resizeCanvas() {
+      vw = window.innerWidth;
+      vh = window.innerHeight;
+      canvas.width = vw;
+      canvas.height = vh;
+      lightCanvas.width = vw;
+      lightCanvas.height = vh;
+      beamCanvas.width = vw;
+      beamCanvas.height = vh;
+    }
+    window.addEventListener('resize', resizeCanvas);
+
+    function showAnnouncement(text, dur = 4) {
+      announcementBar.textContent = text;
+      announcementBar.classList.remove('hidden');
+      announceTimer = dur;
+    }
+
+    function spawnParticles(x, y, color, count = 12, speed = 120) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = rand(speed * 0.35, speed);
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          r: rand(2.5, 5.5),
+          color,
+          life: rand(0.35, 0.7),
+          maxLife: 0.7,
+        });
+      }
+    }
+
+    function spawnFloatingText(x, y, text, color = '#fff') {
+      floatingTexts.push({ x, y, text, color, life: 1.1, maxLife: 1.1 });
+    }
+
+    function resolveObstacles(e) {
+      e.x = clamp(e.x, PLAYER_RADIUS, WORLD_W - PLAYER_RADIUS);
+      e.y = clamp(e.y, PLAYER_RADIUS, WORLD_H - PLAYER_RADIUS);
+      for (const o of activeObstacles) {
+        const cx = clamp(e.x, o.x, o.x + o.w);
+        const cy = clamp(e.y, o.y, o.y + o.h);
+        const dx = e.x - cx;
+        const dy = e.y - cy;
+        const d = Math.hypot(dx, dy);
+        if (d < PLAYER_RADIUS) {
+          if (d > 0.001) {
+            const push = PLAYER_RADIUS - d;
+            e.x += (dx / d) * push;
+            e.y += (dy / d) * push;
+          } else {
+            e.y = o.y - PLAYER_RADIUS;
+          }
+        }
+      }
+    }
+
+    function broadcastStateToClients() {
+      const payload = {
+        type: 'state',
+        elapsed,
+        entities: entities.map(e => ({
+          id: e.id, name: e.name, role: e.role, team: e.team,
+          x: Math.round(e.x), y: Math.round(e.y),
+          vx: Math.round(e.vx), vy: Math.round(e.vy),
+          facing: e.facing, jailed: e.jailed, stamina: e.stamina,
+          isGuarding: e.isGuarding, guardTargetId: e.guardTargetId,
+          reattachCd: e.reattachCd, guardBreakCd: e.guardBreakCd,
+          fakeTagCd: e.fakeTagCd, fakeTagAnim: e.fakeTagAnim,
+        })),
+      };
+      for (const conn of MP.conns.values()) {
+        if (conn.open) {
+          try { conn.send(payload); } catch (_) {}
+        }
+      }
+    }
+
+    // Keyboard Controls
+    window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      const k = e.key.toLowerCase();
+      keys[k] = true;
+      if (k === 'm' && gameActive && config.gameMode === 'imposter') {
+        showShipMap = !showShipMap;
+      } else if (k === ' ' && gameActive) {
+        e.preventDefault();
+        const p = getPlayer();
+        if (!p || p.jailed) return;
+        if (MP.mode === 'client' && MP.hostConn?.open) {
+          MP.hostConn.send({ type: 'action', action: p.team === 'A' ? 'jail' : 'fake' });
+        } else {
+          if (p.team === 'A') performJail(p);
+          else performFakeTag(p);
+        }
+      } else if (k === 'e' && gameActive) {
+        const p = getPlayer();
+        if (!p || p.jailed) return;
+        if (MP.mode === 'client' && MP.hostConn?.open) {
+          MP.hostConn.send({ type: 'action', action: 'free' });
+        } else {
+          performFree(p);
+        }
+      }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+    // Mouse Aim (optional facing)
+    canvas.addEventListener('mousemove', (e) => {
+      mouseAim.active = true;
+      mouseAim.x = e.clientX;
+      mouseAim.y = e.clientY;
+    });
+
+    // Mobile / Touch Virtual Joystick (works in both Waiting Room & active game)
+    canvas.addEventListener('touchstart', (e) => {
+      if ((!gameActive && !inWaitingRoom) || !lobbyOverlay.classList.contains('hidden')) return;
+      if (!e.changedTouches.length || touchDir.active) return;
+      const t = e.changedTouches[0];
+      touchDir.active = true;
+      touchDir.id = t.identifier;
+      touchDir.startX = t.clientX;
+      touchDir.startY = t.clientY;
+      touchDir.currX = t.clientX;
+      touchDir.currY = t.clientY;
+      touchDir.x = 0;
+      touchDir.y = 0;
+    }, { passive: true });
+
+    canvas.addEventListener('touchmove', (e) => {
+      if (!touchDir.active) return;
+      for (const t of e.changedTouches) {
+        if (t.identifier !== touchDir.id) continue;
+        const dx = t.clientX - touchDir.startX;
+        const dy = t.clientY - touchDir.startY;
+        const maxR = 48;
+        const d = Math.hypot(dx, dy);
+        const r = Math.min(d, maxR);
+        const ang = Math.atan2(dy, dx);
+        touchDir.currX = touchDir.startX + Math.cos(ang) * r;
+        touchDir.currY = touchDir.startY + Math.sin(ang) * r;
+        touchDir.x = d > 6 ? Math.cos(ang) * (r / maxR) : 0;
+        touchDir.y = d > 6 ? Math.sin(ang) * (r / maxR) : 0;
+      }
+    }, { passive: true });
+
+    function endTouch(e) {
+      if (!touchDir.active) return;
+      for (const t of e.changedTouches) {
+        if (t.identifier === touchDir.id) {
+          touchDir.active = false;
+          touchDir.id = null;
+          touchDir.x = 0;
+          touchDir.y = 0;
+        }
+      }
+    }
+    canvas.addEventListener('touchend', endTouch, { passive: true });
+    canvas.addEventListener('touchcancel', endTouch, { passive: true });
 
     // =========================================================================
     // 7. CORE GAMEPLAY HELPERS
@@ -2626,9 +2712,22 @@
       ctx.beginPath(); ctx.roundRect(mx, my, mw, mh, 10); ctx.fill(); ctx.stroke();
       ctx.fillStyle = 'rgba(245, 158, 11, 0.4)';
       ctx.fillRect(mx + JAIL_ZONE.x * sx, my + JAIL_ZONE.y * sy, JAIL_ZONE.w * sx, JAIL_ZONE.h * sy);
+      // Draw all other characters on the Classic minimap (disguising Chaser for Team A)
+      for (const e of entities) {
+        if (viewer && e.id === viewer.id) continue;
+        const hideChaser = viewer && viewer.team === 'A' && e.role === 'chaser';
+        const displayRole = hideChaser ? 'civilian' : e.role;
+        const meta = ROLE_META[displayRole] || ROLE_META.civilian;
+        ctx.globalAlpha = e.jailed ? 0.45 : 0.92;
+        ctx.fillStyle = meta.color;
+        ctx.beginPath(); ctx.arc(mx + e.x * sx, my + e.y * sy, e.jailed ? 2.1 : 2.8, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
       if (viewer) {
         ctx.fillStyle = '#38bdf8';
-        ctx.beginPath(); ctx.arc(mx + viewer.x * sx, my + viewer.y * sy, 3.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(mx + viewer.x * sx, my + viewer.y * sy, 3.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
       ctx.restore();
     }
@@ -3082,6 +3181,7 @@
         updateWaitingRoom(dt);
         renderWaitingRoom();
       }
+      updateProximityVoiceVolumes();
       requestAnimationFrame(gameLoop);
     }
 
@@ -3333,6 +3433,8 @@
       const m = AudioSys.toggleMute();
       e.target.textContent = m ? '🔇' : '🔊';
     };
+    document.getElementById('voiceBtn').onclick = toggleVoiceChat;
+    document.getElementById('lobbyVoiceBtn').onclick = toggleVoiceChat;
 
     window.onload = function () {
       resizeCanvas();
