@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head>a
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Undercover — Stealth, Escort & Deduction</title>
@@ -1047,9 +1047,22 @@
     const VOICE = {
       enabled: false,
       localStream: null,
+      audioCtx: null,
       calls: new Map(),   // peerId -> MediaConnection
       audios: new Map(),  // peerId -> HTMLAudioElement
+      gains: new Map(),   // peerId -> GainNode (required for iPad/iOS volume control)
     };
+
+    function ensureVoiceCtx() {
+      if (!VOICE.audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) VOICE.audioCtx = new AC();
+      }
+      if (VOICE.audioCtx && VOICE.audioCtx.state === 'suspended') {
+        VOICE.audioCtx.resume().catch(() => {});
+      }
+      return VOICE.audioCtx;
+    }
 
     function updateVoiceButtons() {
       const icon = VOICE.enabled ? '🟢' : '🎙️';
@@ -1070,21 +1083,42 @@
       if (!call) return;
       VOICE.calls.set(call.peer, call);
       call.on('stream', (remoteStream) => {
+        // Keep a muted hidden <audio> element so iOS/iPadOS Safari keeps the WebRTC stream alive
         let audio = VOICE.audios.get(call.peer);
         if (!audio) {
           audio = document.createElement('audio');
           audio.autoplay = true;
           audio.playsInline = true;
+          audio.muted = true;
           audio.style.display = 'none';
           document.body.appendChild(audio);
           VOICE.audios.set(call.peer, audio);
         }
         audio.srcObject = remoteStream;
-        audio.volume = 0;
         audio.play().catch(() => {});
+
+        // Route remote stream through Web Audio API GainNode (fixes iPad volume & echo)
+        const ac = ensureVoiceCtx();
+        if (ac) {
+          try {
+            const src = ac.createMediaStreamSource(remoteStream);
+            const gain = ac.createGain();
+            gain.gain.value = 0;
+            src.connect(gain);
+            gain.connect(ac.destination);
+            VOICE.gains.set(call.peer, gain);
+          } catch (_) {
+            audio.muted = false;
+            audio.volume = 0;
+          }
+        } else {
+          audio.muted = false;
+          audio.volume = 0;
+        }
       });
       call.on('close', () => {
         VOICE.calls.delete(call.peer);
+        VOICE.gains.delete(call.peer);
         const audio = VOICE.audios.get(call.peer);
         if (audio) { audio.remove(); VOICE.audios.delete(call.peer); }
       });
@@ -1099,13 +1133,20 @@
     }
 
     async function toggleVoiceChat() {
+      ensureVoiceCtx();
       if (!VOICE.enabled) {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           showAnnouncement('Mic unavailable in this browser/preview', 3);
           return;
         }
         try {
-          VOICE.localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          VOICE.localStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            }
+          });
           VOICE.enabled = true;
           updateVoiceButtons();
           if (MP.mode === 'host') {
@@ -1125,6 +1166,7 @@
         }
         for (const call of VOICE.calls.values()) { try { call.close(); } catch (_) {} }
         VOICE.calls.clear();
+        VOICE.gains.clear();
         for (const audio of VOICE.audios.values()) audio.remove();
         VOICE.audios.clear();
         updateVoiceButtons();
@@ -1132,27 +1174,37 @@
     }
 
     function updateProximityVoiceVolumes() {
-      if (VOICE.audios.size === 0) return;
+      if (VOICE.audios.size === 0 && VOICE.gains.size === 0) return;
+      const setPeerVol = (peerId, vol) => {
+        const gain = VOICE.gains.get(peerId);
+        if (gain && VOICE.audioCtx) {
+          gain.gain.setTargetAtTime(vol, VOICE.audioCtx.currentTime, 0.05);
+        } else {
+          const audio = VOICE.audios.get(peerId);
+          if (audio) audio.volume = vol;
+        }
+      };
+
       if (inWaitingRoom) {
         const myId = MP.peer?.id || 'local-p1';
         const me = waitingPlayers.get(myId);
         if (!me) return;
         const maxD = 280;
-        for (const [peerId, audio] of VOICE.audios.entries()) {
+        for (const peerId of VOICE.audios.keys()) {
           const other = waitingPlayers.get(peerId);
-          if (!other) { audio.volume = 0; continue; }
+          if (!other) { setPeerVol(peerId, 0); continue; }
           const d = Math.hypot(me.x - other.x, me.y - other.y);
-          audio.volume = clamp(1 - d / maxD, 0, 1);
+          setPeerVol(peerId, clamp(1 - d / maxD, 0, 1));
         }
       } else if (gameActive) {
         const me = getPlayer();
         if (!me) return;
         const maxD = 520;
-        for (const [peerId, audio] of VOICE.audios.entries()) {
+        for (const peerId of VOICE.audios.keys()) {
           const other = entities.find(e => e.peerId === peerId);
-          if (!other) { audio.volume = 0; continue; }
+          if (!other) { setPeerVol(peerId, 0); continue; }
           const d = Math.hypot(me.x - other.x, me.y - other.y);
-          audio.volume = clamp(1 - d / maxD, 0, 1);
+          setPeerVol(peerId, clamp(1 - d / maxD, 0, 1));
         }
       }
     }
